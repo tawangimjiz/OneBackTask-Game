@@ -81,7 +81,11 @@ namespace OneBack.Core
                     case TrialOutcome.CorrectRejection: return "correct_rejection";
                     case TrialOutcome.Omission: return "omission";
                     case TrialOutcome.Anticipation: return "anticipation";
-                    default: return "invalidated";
+                    case TrialOutcome.Invalidated: return "invalidated";
+                    default:
+                        throw new ArgumentOutOfRangeException(
+                            nameof(Outcome), Outcome,
+                            "Unmapped TrialOutcome - add its telemetry code before using it.");
                 }
             }
         }

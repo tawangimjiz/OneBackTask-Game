@@ -104,6 +104,8 @@ namespace OneBack.Core.Tests
         {
             Assert.IsTrue(new TrialResult(Target(), Answer.Yes, 800, false, Anticipation).CountsTowardValidPool);
             Assert.IsTrue(new TrialResult(Target(), Answer.No, 800, false, Anticipation).CountsTowardValidPool);
+            Assert.IsTrue(new TrialResult(NonTarget(), Answer.Yes, 800, false, Anticipation).CountsTowardValidPool);
+            Assert.IsTrue(new TrialResult(NonTarget(), Answer.No, 800, false, Anticipation).CountsTowardValidPool);
             Assert.IsFalse(new TrialResult(Target(), Answer.None, -1, false, Anticipation).CountsTowardValidPool);
             Assert.IsFalse(new TrialResult(Target(), Answer.Yes, 50, false, Anticipation).CountsTowardValidPool);
             Assert.IsFalse(new TrialResult(Target(), Answer.Yes, 800, true, Anticipation).CountsTowardValidPool);
