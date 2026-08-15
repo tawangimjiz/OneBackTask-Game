@@ -69,6 +69,22 @@ namespace OneBack.Core
                      ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0);
         }
 
+        private static void ValidateInputCounts(int hits, int validTargets, int falseAlarms, int validNonTargets)
+        {
+            if (validTargets < 0)
+                throw new ArgumentOutOfRangeException(nameof(validTargets), validTargets, "validTargets must be non-negative");
+            if (validNonTargets < 0)
+                throw new ArgumentOutOfRangeException(nameof(validNonTargets), validNonTargets, "validNonTargets must be non-negative");
+            if (hits < 0)
+                throw new ArgumentOutOfRangeException(nameof(hits), hits, "hits must be non-negative");
+            if (falseAlarms < 0)
+                throw new ArgumentOutOfRangeException(nameof(falseAlarms), falseAlarms, "falseAlarms must be non-negative");
+            if (hits > validTargets)
+                throw new ArgumentOutOfRangeException(nameof(hits), hits, $"hits ({hits}) cannot exceed validTargets ({validTargets})");
+            if (falseAlarms > validNonTargets)
+                throw new ArgumentOutOfRangeException(nameof(falseAlarms), falseAlarms, $"falseAlarms ({falseAlarms}) cannot exceed validNonTargets ({validNonTargets})");
+        }
+
         private static double HitRate(int hits, int validTargets) =>
             (hits + 0.5) / (validTargets + 1.0);
 
@@ -84,8 +100,7 @@ namespace OneBack.Core
         /// </summary>
         public static double DPrime(int hits, int validTargets, int falseAlarms, int validNonTargets)
         {
-            if (validTargets < 0 || validNonTargets < 0)
-                throw new ArgumentOutOfRangeException(nameof(validTargets), "counts must be non-negative");
+            ValidateInputCounts(hits, validTargets, falseAlarms, validNonTargets);
 
             return InverseNormalCdf(HitRate(hits, validTargets))
                  - InverseNormalCdf(FalseAlarmRate(falseAlarms, validNonTargets));
@@ -98,6 +113,8 @@ namespace OneBack.Core
         /// </summary>
         public static double Criterion(int hits, int validTargets, int falseAlarms, int validNonTargets)
         {
+            ValidateInputCounts(hits, validTargets, falseAlarms, validNonTargets);
+
             return -0.5 * (InverseNormalCdf(HitRate(hits, validTargets))
                          + InverseNormalCdf(FalseAlarmRate(falseAlarms, validNonTargets)));
         }

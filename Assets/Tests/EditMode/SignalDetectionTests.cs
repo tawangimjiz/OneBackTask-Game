@@ -92,6 +92,88 @@ namespace OneBack.Core.Tests
         }
 
         [Test]
+        public void DPrime_RejectsNegativeHits()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(-1, 6, 2, 14));
+        }
+
+        [Test]
+        public void DPrime_RejectsNegativeFalseAlarms()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(5, 6, -1, 14));
+        }
+
+        [Test]
+        public void DPrime_RejectsNegativeValidTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(5, -1, 2, 14));
+        }
+
+        [Test]
+        public void DPrime_RejectsNegativeValidNonTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(5, 6, 2, -1));
+        }
+
+        [Test]
+        public void DPrime_RejectsHitsExceedingValidTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(10, 6, 2, 14));
+        }
+
+        [Test]
+        public void DPrime_RejectsFalseAlarmsExceedingValidNonTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.DPrime(5, 6, 20, 14));
+        }
+
+        [Test]
+        public void Criterion_RejectsNegativeHits()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(-1, 6, 2, 14));
+        }
+
+        [Test]
+        public void Criterion_RejectsNegativeFalseAlarms()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(5, 6, -1, 14));
+        }
+
+        [Test]
+        public void Criterion_RejectsNegativeValidTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(5, -1, 2, 14));
+        }
+
+        [Test]
+        public void Criterion_RejectsNegativeValidNonTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(5, 6, 2, -1));
+        }
+
+        [Test]
+        public void Criterion_RejectsHitsExceedingValidTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(10, 6, 2, 14));
+        }
+
+        [Test]
+        public void Criterion_RejectsFalseAlarmsExceedingValidNonTargets()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => SignalDetection.Criterion(5, 6, 20, 14));
+        }
+
+        [Test]
+        public void ValidInputs_DoNotThrowAndProduceCorrectResults()
+        {
+            // Positive control: baseline (5, 6, 2, 14) does not throw and yields expected values
+            double d = SignalDetection.DPrime(5, 6, 2, 14);
+            double c = SignalDetection.Criterion(5, 6, 2, 14);
+            Assert.AreEqual(1.76, d, 0.005);
+            Assert.AreEqual(0.09, c, 0.005);
+        }
+
+        [Test]
         public void DesignCeiling_UsesDesignCountsNotSessionCounts()
         {
             Assert.AreEqual(3.29914, SignalDetection.DesignCeiling(6, 14), 0.001);
