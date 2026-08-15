@@ -2427,7 +2427,7 @@ namespace OneBack.Core
 tests-run  testMode: "EditMode"  testClass: "OneBack.Core.Tests.ClinicalScorerTests"
 ```
 
-Expected: 15 tests, all PASS.
+Expected: 14 tests, all PASS.
 
 `WorkedExampleReproducesTheSpecNumbers` is the important one — it pins this implementation to the arithmetic written into spec §9.1, so a future change to the formula fails loudly rather than silently altering every patient's clinical record.
 
@@ -3066,7 +3066,7 @@ Add `using System;` to the top of that file, then change the `OccurredAt` line i
 tests-run  testMode: "EditMode"  testAssembly: "OneBack.Core.Tests"
 ```
 
-Expected: 95 tests, all PASS.
+Expected: 94 tests, all PASS.
 
 - [ ] **Step 8: Commit**
 
@@ -6166,7 +6166,13 @@ tests-run  testMode: "EditMode"  testAssembly: "OneBack.Core.Tests"
 tests-run  testMode: "PlayMode"  testAssembly: "OneBack.Runtime.Tests"
 ```
 
-Expected: 95 EditMode and 46 PlayMode tests, all PASS.
+Expected: all EditMode and PlayMode tests PASS, with zero failures and zero skips.
+
+> Do not treat a specific total as the pass condition. The per-task counts above are the
+> as-planned figures; review fix rounds legitimately add tests (Task 3's vendored PRNG and
+> golden tests alone added 10, Task 4's input guards added 13). The suite grows as defects are
+> found, which is the process working. The pass condition is **zero failures**, not a target
+> number — and the count must never *decrease*, which would mean a test was lost.
 
 ---
 
