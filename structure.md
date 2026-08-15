@@ -244,6 +244,22 @@ Every trial lands in exactly one bucket.
 - **Invalidated** — the tab lost visibility mid-trial (§9.3). The patient never saw the card,
   so the trial is excluded from every score rather than recorded as a failure.
 
+**Classification precedence is ordered, and the order is load-bearing:**
+
+```
+1. Invalidated   the patient never saw the card - nothing else can mean anything
+2. Omission      no answer given
+3. Anticipation  RT < 150ms
+4. Hit / Miss / FalseAlarm / CorrectRejection
+```
+
+**Omission must be tested before Anticipation.** A trial with no answer carries `-1` as its
+reaction time sentinel, and `-1 < 150` is true — so an implementation that checks the
+anticipation threshold first classifies *every omission as an anticipation*. Both are excluded
+from d-prime, so the totals would still look plausible while `omission_count` read zero and
+`anticipation_count` absorbed them, sending a false "the patient is guessing impulsively" signal
+about someone who in fact did not respond at all.
+
 ---
 
 ## 7. Scoring
