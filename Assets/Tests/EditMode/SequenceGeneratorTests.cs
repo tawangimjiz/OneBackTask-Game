@@ -30,8 +30,12 @@ namespace OneBack.Core.Tests
         {
             for (int tier = 1; tier <= 3; tier++)
             {
-                var s = SequenceGenerator.Generate(TierConfig.ForTier(tier), 42, false);
-                Assert.AreEqual(20, s.Trials.Count);
+                var cfg = TierConfig.ForTier(tier);
+                foreach (var seed in Seeds())
+                {
+                    var s = SequenceGenerator.Generate(cfg, seed, false);
+                    Assert.AreEqual(20, s.Trials.Count, $"tier {tier} seed {seed}");
+                }
             }
         }
 
@@ -121,13 +125,25 @@ namespace OneBack.Core.Tests
         [Test]
         public void Tiers1And2_HaveNoLuresAtAll()
         {
+            // Cross-checked against the stream directly, not just the IsLure flag: a generator
+            // that produced genuine accidental repeats without ever flagging them as lures would
+            // pass a flag-only assertion. This must catch that.
             foreach (var tier in new[] { 1, 2 })
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
-                    Assert.AreEqual(0,
-                        SequenceGenerator.Generate(cfg, seed, false).Trials.Count(t => t.IsLure),
-                        $"tier {tier} seed {seed}");
+                {
+                    var s = SequenceGenerator.Generate(cfg, seed, false);
+                    for (int i = 0; i < s.Trials.Count; i++)
+                    {
+                        int streamIndex = cfg.NBack + i;
+                        bool repeatsPrevious = s.Stream[streamIndex] == s.Stream[streamIndex - 1];
+                        bool expectedLure = repeatsPrevious && !s.Trials[i].IsTarget;
+                        Assert.AreEqual(expectedLure, s.Trials[i].IsLure,
+                            $"tier {tier} seed {seed} trial {i + 1}");
+                        Assert.IsFalse(s.Trials[i].IsLure, $"tier {tier} seed {seed} trial {i + 1}");
+                    }
+                }
             }
         }
 
@@ -152,9 +168,12 @@ namespace OneBack.Core.Tests
         public void DifferentSeedsProduceDifferentSchedules()
         {
             var cfg = TierConfig.ForTier(2);
-            var a = SequenceGenerator.Generate(cfg, 1, false);
-            var b = SequenceGenerator.Generate(cfg, 2, false);
-            CollectionAssert.AreNotEqual(a.Stream, b.Stream);
+            foreach (var seed in Seeds())
+            {
+                var a = SequenceGenerator.Generate(cfg, seed, false);
+                var b = SequenceGenerator.Generate(cfg, seed + 1, false);
+                CollectionAssert.AreNotEqual(a.Stream, b.Stream, $"seed {seed} vs {seed + 1}");
+            }
         }
 
         [Test]
@@ -193,11 +212,26 @@ namespace OneBack.Core.Tests
         [Test]
         public void PracticeBlock_NeverContainsLures()
         {
-            var cfg = TierConfig.ForTier(3);
-            foreach (var seed in Seeds())
-                Assert.AreEqual(0,
-                    SequenceGenerator.Generate(cfg, seed, true).Trials.Count(t => t.IsLure),
-                    $"seed {seed}");
+            // Cross-checked against the stream for every tier, including tier 3 where lures are
+            // otherwise scheduled - a flag-only assertion would pass even if the practice path
+            // accidentally produced a genuine repeat without flagging it.
+            for (int tier = 1; tier <= 3; tier++)
+            {
+                var cfg = TierConfig.ForTier(tier);
+                foreach (var seed in Seeds())
+                {
+                    var s = SequenceGenerator.Generate(cfg, seed, true);
+                    for (int i = 0; i < s.Trials.Count; i++)
+                    {
+                        int streamIndex = cfg.NBack + i;
+                        bool repeatsPrevious = s.Stream[streamIndex] == s.Stream[streamIndex - 1];
+                        bool expectedLure = repeatsPrevious && !s.Trials[i].IsTarget;
+                        Assert.AreEqual(expectedLure, s.Trials[i].IsLure,
+                            $"tier {tier} seed {seed} trial {i + 1}");
+                        Assert.IsFalse(s.Trials[i].IsLure, $"tier {tier} seed {seed} trial {i + 1}");
+                    }
+                }
+            }
         }
 
         [Test]
@@ -206,6 +240,36 @@ namespace OneBack.Core.Tests
             var s = SequenceGenerator.Generate(TierConfig.ForTier(2), 7, false);
             for (int i = 0; i < s.Trials.Count; i++)
                 Assert.AreEqual(i + 1, s.Trials[i].SequenceNo);
+        }
+
+        // Golden values below were captured by running the generator once against the pinned
+        // DeterministicRandom algorithm (seed 1, scored block, each tier) and hardcoded here so
+        // any future accidental change to the algorithm - a swapped constant, a re-ordered draw,
+        // a different PRNG entirely - fails loudly instead of silently reshuffling every schedule
+        // ever logged for clinical audit.
+
+        [Test]
+        public void GoldenStream_Tier1_Seed1()
+        {
+            var s = SequenceGenerator.Generate(TierConfig.ForTier(1), 1, false);
+            var expected = new[] { 1, 9, 9, 7, 1, 1, 14, 21, 21, 11, 7, 12, 12, 16, 16, 21, 12, 13, 11, 18, 18 };
+            CollectionAssert.AreEqual(expected, s.Stream);
+        }
+
+        [Test]
+        public void GoldenStream_Tier2_Seed1()
+        {
+            var s = SequenceGenerator.Generate(TierConfig.ForTier(2), 1, false);
+            var expected = new[] { 1, 9, 9, 7, 1, 1, 14, 21, 21, 11, 7, 12, 12, 16, 16, 21, 12, 13, 11, 18, 18 };
+            CollectionAssert.AreEqual(expected, s.Stream);
+        }
+
+        [Test]
+        public void GoldenStream_Tier3_Seed1()
+        {
+            var s = SequenceGenerator.Generate(TierConfig.ForTier(3), 1, false);
+            var expected = new[] { 5, 14, 16, 14, 9, 13, 9, 3, 6, 3, 5, 5, 13, 5, 18, 5, 6, 6, 18, 15, 21, 15 };
+            CollectionAssert.AreEqual(expected, s.Stream);
         }
     }
 }

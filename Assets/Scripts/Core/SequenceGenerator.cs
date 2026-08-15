@@ -44,7 +44,7 @@ namespace OneBack.Core
             for (int attempt = 0; attempt < MaxAttempts; attempt++)
             {
                 // Derive a distinct RNG per attempt so a rejected layout is never retried.
-                var rng = new Random(unchecked(seed * 397 + attempt));
+                var rng = new DeterministicRandom(unchecked(seed * (int)0x9E3779B1 + attempt * (int)0x85EBCA77));
 
                 bool[] isTarget = BuildTargetSchedule(rng, trials, targets, cfg.MaxTargetGap);
                 if (isTarget == null) continue;
@@ -68,7 +68,7 @@ namespace OneBack.Core
                 }
 
                 var schedule = new TrialSchedule(stream, plans, seed, n);
-                if (Validate(schedule, cfg, trials, targets, lures)) return schedule;
+                if (Validate(schedule, cfg, practice)) return schedule;
             }
 
             throw new InvalidOperationException(
@@ -81,7 +81,7 @@ namespace OneBack.Core
         /// target, and no run of non-targets longer than <paramref name="maxGap"/>.
         /// Returns null when this draw does not satisfy the constraints.
         /// </summary>
-        private static bool[] BuildTargetSchedule(Random rng, int trials, int targets, int maxGap)
+        private static bool[] BuildTargetSchedule(DeterministicRandom rng, int trials, int targets, int maxGap)
         {
             var slots = new bool[trials];
 
@@ -118,7 +118,7 @@ namespace OneBack.Core
         /// otherwise the repeat it needs is already spoken for.
         /// Returns null when placement fails.
         /// </summary>
-        private static bool[] BuildLureSchedule(Random rng, int trials, int lures, bool[] isTarget)
+        private static bool[] BuildLureSchedule(DeterministicRandom rng, int trials, int lures, bool[] isTarget)
         {
             var slots = new bool[trials];
             if (lures == 0) return slots;
@@ -151,7 +151,7 @@ namespace OneBack.Core
         /// comparison and are never themselves judged.
         /// Returns null when a constraint cannot be met with this draw.
         /// </summary>
-        private static int[] BuildStream(Random rng, TierConfig cfg, int trials, int n,
+        private static int[] BuildStream(DeterministicRandom rng, TierConfig cfg, int trials, int n,
                                          bool[] isTarget, bool[] isLure)
         {
             int deck = cfg.DeckSize;
@@ -191,14 +191,14 @@ namespace OneBack.Core
             return stream;
         }
 
-        private static int PickDifferent(Random rng, int deck, int exclude)
+        private static int PickDifferent(DeterministicRandom rng, int deck, int exclude)
         {
             int pick = rng.Next(deck - 1);
             return pick >= exclude ? pick + 1 : pick;
         }
 
         /// <summary>Picks a card that is neither of the two excluded values. -1 if impossible.</summary>
-        private static int PickExcluding(Random rng, int deck, int excludeA, int excludeB)
+        private static int PickExcluding(DeterministicRandom rng, int deck, int excludeA, int excludeB)
         {
             var allowed = new List<int>(deck);
             for (int c = 0; c < deck; c++)
@@ -208,7 +208,7 @@ namespace OneBack.Core
             return allowed[rng.Next(allowed.Count)];
         }
 
-        private static void Shuffle<T>(Random rng, IList<T> list)
+        private static void Shuffle<T>(DeterministicRandom rng, IList<T> list)
         {
             for (int i = list.Count - 1; i > 0; i--)
             {
@@ -219,11 +219,21 @@ namespace OneBack.Core
 
         /// <summary>
         /// Final gate. Every constraint from spec 6.2 and 6.3 is re-checked here against the
-        /// finished schedule, so a bug in placement cannot leak into a session.
+        /// finished schedule, so a bug in placement cannot leak into a session. Expected counts
+        /// are re-derived from <paramref name="cfg"/> and <paramref name="practice"/> rather than
+        /// trusted from the caller - this gate must validate against the spec, not agree with
+        /// whatever ternary produced the schedule.
         /// </summary>
-        private static bool Validate(TrialSchedule s, TierConfig cfg, int trials,
-                                     int expectedTargets, int expectedLures)
+        private static bool Validate(TrialSchedule s, TierConfig cfg, bool practice)
         {
+            int trials = practice ? cfg.PracticeTrials : cfg.ScoredTrials;
+            int expectedTargets = practice ? cfg.PracticeTargetCount : cfg.TargetCount;
+            int expectedLures = practice ? 0 : cfg.LureCount;
+            int n = cfg.NBack;
+
+            if (s.NBack != n) return false;
+            if (s.Stream.Count != n + trials) return false;
+
             var t = s.Trials;
             if (t.Count != trials) return false;
             if (t.Count(x => x.IsTarget) != expectedTargets) return false;
@@ -240,11 +250,24 @@ namespace OneBack.Core
                 if (run > cfg.MaxTargetGap) return false;
             }
 
+            // Priming cards must be pairwise distinct so no accidental repeat exists before the
+            // scored stream even starts. Only meaningful for n >= 2 (tier 3).
+            for (int i = 1; i < n; i++)
+                if (s.Stream[i] == s.Stream[i - 1]) return false;
+
             for (int i = 0; i < t.Count; i++)
             {
+                if (t[i].IsPractice != practice) return false;
+                if (t[i].SequenceNo != i + 1) return false;
+
+                // Plan <-> stream correspondence, checked directly against the stream rather
+                // than trusting the TrialPlan fields the schedule was built from.
+                if (t[i].ReferenceCardIndex != s.Stream[i]) return false;
+                if (t[i].ProbeCardIndex != s.Stream[n + i]) return false;
+
                 if ((t[i].ProbeCardIndex == t[i].ReferenceCardIndex) != t[i].IsTarget) return false;
 
-                int streamIndex = s.NBack + i;
+                int streamIndex = n + i;
                 bool repeatsPrevious = s.Stream[streamIndex] == s.Stream[streamIndex - 1];
                 bool shouldBeLure = repeatsPrevious && !t[i].IsTarget;
                 if (shouldBeLure != t[i].IsLure) return false;
