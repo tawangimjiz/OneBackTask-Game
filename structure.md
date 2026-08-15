@@ -315,6 +315,20 @@ stays intuitive to a clinician reading it cold.
 **This formula is a clinical decision, not an engineering one, and must be approved by
 whoever owns the clinical side before it is trusted.**
 
+> **Known behaviour to weigh when approving it.** Because d-prime is computed over *valid*
+> trials with the log-linear correction, a session with few valid targets produces a high hit
+> rate from thin data. Worked example: a patient who answers only 3 of the 6 targets — all
+> correctly — and all 14 non-targets correctly gets `validTargets = 3`, a corrected hit rate of
+> 3.5/4 = 0.875, d′ ≈ 2.98, and **`normalized_score` 94**. Their 3 omissions are 15% of the
+> session, under the 25% bar, so `data_quality` still reads **"ok"**.
+>
+> That is the specification behaving exactly as written, not a defect — omissions are excluded
+> rather than counted as failures, which is the right call clinically. But it means a high
+> normalized score can rest on a small number of responses. Anyone reading the score should read
+> `valid_trials` and `omissions` beside it, and the sign-off should decide whether 25% is the
+> right threshold or whether `normalized_score` should be suppressed below some minimum
+> `valid_trials` count.
+
 ---
 
 ## 8. UI, Scene & Copy
