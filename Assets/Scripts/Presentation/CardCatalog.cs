@@ -54,6 +54,25 @@ namespace OneBack.Presentation
             _cardBack = Resources.Load<Sprite>(CardBackPath);
         }
 
+        /// <summary>
+        /// Test seam. Replaces the deck with the supplied sprites, bypassing Resources entirely.
+        ///
+        /// This exists so the boot gate's FAILURE branches (wrong count, null entry, unparseable
+        /// name, duplicate number, gapped numbering, missing card back) can be exercised without
+        /// shipping broken assets in the repo. Every one of those branches guards a wrong card
+        /// identity reaching telemetry, and a guard that has never been seen to fire is not known
+        /// to guard anything - see spec section 9.3.
+        ///
+        /// Deliberately internal, not public: it is exposed to OneBack.Runtime.Tests via
+        /// InternalsVisibleTo and must never become part of the game-facing API, because it would
+        /// let production code install a deck that never went through Resources.
+        /// </summary>
+        internal void LoadFrom(Sprite[] cards, Sprite cardBack)
+        {
+            _cards = cards;
+            _cardBack = cardBack;
+        }
+
         private static int SortKey(Sprite sprite)
         {
             var name = sprite.name;
