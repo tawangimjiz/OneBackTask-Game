@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 using NUnit.Framework;
 using OneBack.Core;
@@ -20,22 +21,8 @@ namespace OneBack.Tests
         [Test]
         public void EveryStringIsNonEmpty()
         {
-            Assert.IsNotEmpty(Strings.Prompt(1));
-            Assert.IsNotEmpty(Strings.Prompt(2));
-            Assert.IsNotEmpty(Strings.Yes);
-            Assert.IsNotEmpty(Strings.No);
-            Assert.IsNotEmpty(Strings.Correct);
-            Assert.IsNotEmpty(Strings.Wrong);
-            Assert.IsNotEmpty(Strings.Timeout);
-            Assert.IsNotEmpty(Strings.ScoreLabel);
-            Assert.IsNotEmpty(Strings.ReadyTitle);
-            Assert.IsNotEmpty(Strings.ReadyButton);
-            Assert.IsNotEmpty(Strings.PracticeBadge);
-            Assert.IsNotEmpty(Strings.SummaryTitle);
-            Assert.IsNotEmpty(Strings.InstructionsTitle);
-            Assert.IsNotEmpty(Strings.InstructionsBody(1));
-            Assert.IsNotEmpty(Strings.InstructionsBody(2));
-            Assert.IsNotEmpty(Strings.ErrorMissingPatient);
+            foreach (var emitted in EveryStringStringsCanEmit())
+                Assert.IsNotEmpty(emitted.Text, emitted.Label + " is empty");
         }
 
         [Test]
@@ -68,7 +55,11 @@ namespace OneBack.Tests
         {
             // Spec 8.5: a patient who learns what a lure is stops being a valid
             // measurement of one. No coaching string may leak the concept.
-            foreach (TrialOutcome outcome in System.Enum.GetValues(typeof(TrialOutcome)))
+            //
+            // This is a blocklist and it only catches the careless case. It cannot see a
+            // sentence that leaks the SCHEDULE without using either word - the real guard for
+            // that is PracticeCoachingCopyIsPinnedSoItCannotChangeSilently below.
+            foreach (TrialOutcome outcome in Enum.GetValues(typeof(TrialOutcome)))
             {
                 var text = Strings.PracticeCoaching(outcome, "9. The Hermit");
                 StringAssert.DoesNotContain("lure", text.ToLowerInvariant());
@@ -76,22 +67,55 @@ namespace OneBack.Tests
             }
         }
 
+        /// <summary>
+        /// Pins every PracticeCoaching return by exact equality.
+        ///
+        /// This test is NOT a claim that the words are right. They are invented copy awaiting the
+        /// native-speaker and clinical review (structure.md open item 2). It exists so the copy
+        /// cannot change SILENTLY.
+        ///
+        /// PracticeCoachingNeverMentionsLures is a two-word blocklist, and a two-word blocklist
+        /// cannot guard a semantic property. A reviewer replaced the default-case coaching with
+        /// "this card was placed to look like the previous one to trick you; every three cards
+        /// there is always one matching card" and the entire suite stayed green - copy that lets
+        /// a patient score well without using working memory at all, which is precisely the
+        /// failure mode spec 8.5 exists to prevent. No assertion can decide whether a Thai
+        /// sentence leaks the schedule; a human can.
+        ///
+        /// So the unguardable semantic property is converted into a guarded change-control
+        /// property: any edit to coaching copy fails the build and forces a human to re-read
+        /// spec 8.5 before it can land. Anyone legitimately updating the coaching must update
+        /// this test too, and that edit is visible in a diff and reviewable.
+        /// </summary>
         [Test]
-        public void AllStringsUseExplicitLineBreaksNotAutoWrap()
+        public void PracticeCoachingCopyIsPinnedSoItCannotChangeSilently()
         {
-            // Thai has no inter-word spaces and TMP cannot segment it, so any string long
-            // enough to wrap must carry its own break. See spec 8.6.
-            foreach (var s in new[]
-            {
-                Strings.Prompt(1), Strings.Prompt(2),
-                Strings.InstructionsBody(1), Strings.InstructionsBody(2),
-                Strings.ErrorMissingPatient
-            })
-            {
-                foreach (var line in s.Split('\n'))
-                    Assert.LessOrEqual(line.Length, 42,
-                        $"line too long to fit without auto-wrap: '{line}'");
-            }
+            const string card = "9. The Hermit";
+
+            Assert.AreEqual("ถูกต้องแล้ว ทำต่อได้เลย",
+                Strings.PracticeCoaching(TrialOutcome.Hit, card));
+            Assert.AreEqual("ถูกต้องแล้ว ทำต่อได้เลย",
+                Strings.PracticeCoaching(TrialOutcome.CorrectRejection, card));
+            Assert.AreEqual("ลองตอบให้ทันเวลานะ",
+                Strings.PracticeCoaching(TrialOutcome.Omission, card));
+            Assert.AreEqual("ค่อยๆ ดูไพ่ก่อนตอบนะ",
+                Strings.PracticeCoaching(TrialOutcome.Anticipation, card));
+            Assert.AreEqual("ข้อนี้ข้ามไป",
+                Strings.PracticeCoaching(TrialOutcome.Invalidated, card));
+            Assert.AreEqual("ไพ่ก่อนหน้าคือใบที่ต่างออกไป\nลองดูใหม่อีกครั้ง",
+                Strings.PracticeCoaching(TrialOutcome.Miss, card));
+            Assert.AreEqual("ไพ่ก่อนหน้าคือใบที่ต่างออกไป\nลองดูใหม่อีกครั้ง",
+                Strings.PracticeCoaching(TrialOutcome.FalseAlarm, card));
+
+            // referenceCardName is deliberately unused for now (see Strings.PracticeCoaching).
+            // Naming the reference card to a patient mid-practice is a spec 8.5 decision that
+            // needs review, so it may not arrive as a quiet edit either.
+            foreach (TrialOutcome outcome in Enum.GetValues(typeof(TrialOutcome)))
+                Assert.AreEqual(
+                    Strings.PracticeCoaching(outcome, card),
+                    Strings.PracticeCoaching(outcome, "0. The Fool"),
+                    $"coaching for {outcome} now varies with referenceCardName. Telling a patient " +
+                    "which card the reference was is a spec 8.5 decision, not a refactor.");
         }
 
         // ------------------------------------------------------------------ copy conformance
@@ -121,6 +145,55 @@ namespace OneBack.Tests
             Assert.AreEqual("แบบฝึกหัด", Strings.PracticeBadge);
             Assert.AreEqual("สรุปผล", Strings.SummaryTitle);
             Assert.AreEqual("ตอบถูก 17 จาก 20 ข้อ", Strings.SummaryCorrect(17, 20));
+        }
+
+        /// <summary>
+        /// Pins the copy that structure.md 8.7 does NOT contain.
+        ///
+        /// The test above pins the approved table. These strings have no spec row at all - they
+        /// were invented to fill screens the spec sketches but does not word - and until now they
+        /// were pinned nowhere: a reviewer changed InstructionsTitle from "วิธีเล่น" to
+        /// "กติกาการเล่นเกมไพ่" and got 24/24 green. That is backwards. Approved copy was pinned
+        /// twice and unblessed copy zero times, when unblessed copy is the copy most likely to be
+        /// edited casually before the review lands.
+        ///
+        /// This is a change-control gate, NOT a claim of correctness. It is EXPECTED to be
+        /// updated - deliberately, in a reviewable diff - when the native-speaker and clinical
+        /// review (structure.md open item 2) returns. Do not "fix" a failure here by copying the
+        /// new value in without reading what changed.
+        ///
+        /// The five PracticeCoaching returns are the same kind of unreviewed copy and are pinned
+        /// separately, in PracticeCoachingCopyIsPinnedSoItCannotChangeSilently, because they
+        /// carry an extra spec 8.5 obligation the rest of these do not.
+        /// </summary>
+        [Test]
+        public void UnreviewedCopyOutsideTheSpecTableIsPinnedPendingReview()
+        {
+            Assert.AreEqual("วิธีเล่น", Strings.InstructionsTitle);
+
+            Assert.AreEqual(
+                "ไพ่จะปรากฏทีละใบ\n" +
+                "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +
+                "กับไพ่ใบก่อนหน้า\n" +
+                "ถ้าเหมือนกันให้กด ใช่\n" +
+                "ถ้าไม่เหมือนให้กด ไม่ใช่",
+                Strings.InstructionsBody(1));
+
+            Assert.AreEqual(
+                "ไพ่จะปรากฏทีละใบ\n" +
+                "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +
+                "กับไพ่เมื่อสองใบก่อนหน้า\n" +
+                "ถ้าเหมือนกันให้กด ใช่\n" +
+                "ถ้าไม่เหมือนให้กด ไม่ใช่",
+                Strings.InstructionsBody(2));
+
+            Assert.AreEqual("ไม่พบข้อมูลผู้เข้าร่วม\nกรุณาติดต่อเจ้าหน้าที่",
+                Strings.ErrorMissingPatient);
+            Assert.AreEqual("ไม่สามารถโหลดไพ่ได้\nกรุณาติดต่อเจ้าหน้าที่",
+                Strings.ErrorAssets);
+
+            // The label itself is spec 8.7; the "label space number" layout is invented.
+            Assert.AreEqual("คะแนน 85", Strings.SummaryScore(85));
         }
 
         /// <summary>
@@ -176,47 +249,215 @@ namespace OneBack.Tests
                 Assert.IsNotEmpty(Strings.IconFor(outcome), $"no icon for {outcome}");
         }
 
-        // ------------------------------------------------------------------ font coverage
+        // ------------------------------------------------------- the emitted-string enumeration
+
+        const BindingFlags PublicStatic =
+            BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
         /// <summary>
-        /// Enumerates every string Strings can produce, for the coverage test below.
-        /// Anything added to Strings must be added here too, or it ships unchecked.
+        /// Sample argument values, by parameter type. Every public static member of Strings must
+        /// be callable from this table or the enumeration fails loudly - see ArgumentTuples.
+        ///
+        /// 1234567890 is in the int samples so all ten digit glyphs are exercised: a counter
+        /// reading "8" must not be the first time that glyph is asked for.
         /// </summary>
-        static IEnumerable<string> EveryStringStringsCanEmit()
-        {
-            yield return Strings.Prompt(1);
-            yield return Strings.Prompt(2);
-            yield return Strings.Yes;
-            yield return Strings.No;
-            yield return Strings.Correct;
-            yield return Strings.Wrong;
-            yield return Strings.Timeout;
-            yield return Strings.ScoreLabel;
-            yield return Strings.Counter(3, 20);
-            yield return Strings.ReadyTitle;
-            yield return Strings.ReadyButton;
-            yield return Strings.PracticeBadge;
-            yield return Strings.InstructionsTitle;
-            yield return Strings.InstructionsBody(1);
-            yield return Strings.InstructionsBody(2);
-            yield return Strings.SummaryTitle;
-            yield return Strings.SummaryCorrect(17, 20);
-            yield return Strings.SummaryScore(85);
-            yield return Strings.ErrorMissingPatient;
-            yield return Strings.ErrorAssets;
+        static readonly Dictionary<Type, object[]> ArgumentSamples = BuildArgumentSamples();
 
+        static Dictionary<Type, object[]> BuildArgumentSamples()
+        {
+            var outcomes = new List<object>();
             foreach (TrialOutcome outcome in Enum.GetValues(typeof(TrialOutcome)))
+                outcomes.Add(outcome);
+
+            return new Dictionary<Type, object[]>
             {
-                yield return Strings.FeedbackFor(outcome);
-                yield return Strings.IconFor(outcome);
-                yield return Strings.PracticeCoaching(outcome, "9. The Hermit");
+                { typeof(int), new object[] { 1, 2, 1234567890 } },
+                { typeof(string), new object[] { "9. The Hermit" } },
+                { typeof(TrialOutcome), outcomes.ToArray() },
+            };
+        }
+
+        /// <summary>
+        /// Every string Strings can produce, discovered by reflection rather than by hand.
+        ///
+        /// The hand-written list this replaced decayed the moment anyone added a member: a
+        /// reviewer added `public static string ClinicianNote => "Session U+2713 complete";` to
+        /// Strings without touching the list and got 24/24 green, with a character Sarabun cannot
+        /// draw shipping to a patient. Reflection cannot forget.
+        ///
+        /// Nothing here ever skips a member. A member whose parameter shape is not in
+        /// ArgumentSamples fails the build by name, because a `continue` would rebuild the exact
+        /// hole this closes.
+        /// </summary>
+        static IEnumerable<Emitted> EveryStringStringsCanEmit()
+        {
+            foreach (var property in typeof(Strings).GetProperties(PublicStatic))
+            {
+                if (property.PropertyType != typeof(string))
+                {
+                    Assert.Fail($"Strings.{property.Name} is a {property.PropertyType.Name}, not a " +
+                                "string. StringsTests only knows how to check strings; either it is " +
+                                "not patient-facing and does not belong on Strings, or this " +
+                                "enumeration needs to learn about it.");
+                    yield break;
+                }
+
+                var getter = property.GetGetMethod();
+                if (getter == null)
+                {
+                    Assert.Fail($"Strings.{property.Name} has no public getter, so nothing can " +
+                                "check what it emits.");
+                    yield break;
+                }
+
+                yield return new Emitted("Strings." + property.Name, (string)getter.Invoke(null, null));
             }
 
-            // The interpolated numbers are the only characters that vary at runtime; cover all
-            // ten digits so a counter of "8" is not the first time a glyph is asked for.
-            yield return Strings.Counter(1234567890, 1234567890);
-            yield return Strings.SummaryCorrect(1234567890, 1234567890);
-            yield return Strings.SummaryScore(1234567890);
+            foreach (var method in typeof(Strings).GetMethods(PublicStatic))
+            {
+                if (method.IsSpecialName) continue; // property accessors, already covered above
+
+                if (method.ReturnType != typeof(string))
+                {
+                    Assert.Fail($"Strings.{method.Name} returns {method.ReturnType.Name}, not a " +
+                                "string, so nothing below can check the characters it produces.");
+                    yield break;
+                }
+
+                foreach (var args in ArgumentTuples(method))
+                    yield return new Emitted(
+                        $"Strings.{method.Name}({Describe(args)})",
+                        (string)method.Invoke(null, args));
+            }
+        }
+
+        /// <summary>Cartesian product of the sample values for a member's parameters.</summary>
+        static IEnumerable<object[]> ArgumentTuples(MethodInfo method)
+        {
+            var parameters = method.GetParameters();
+            var samples = new object[parameters.Length][];
+
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                object[] values;
+                if (!ArgumentSamples.TryGetValue(parameters[i].ParameterType, out values))
+                {
+                    Assert.Fail(
+                        $"Strings.{method.Name} takes a {parameters[i].ParameterType.Name} " +
+                        $"parameter ('{parameters[i].Name}') and StringsTests.ArgumentSamples has " +
+                        "no sample values for that type, so nothing can check the characters that " +
+                        "member emits. Add samples for the type. Skipping the member instead would " +
+                        "rebuild the silent hole this enumeration exists to close.");
+                    yield break;
+                }
+                samples[i] = values;
+            }
+
+            var index = new int[parameters.Length];
+            while (true)
+            {
+                var args = new object[parameters.Length];
+                for (int i = 0; i < parameters.Length; i++) args[i] = samples[i][index[i]];
+                yield return args;
+
+                int k = parameters.Length - 1;
+                while (k >= 0 && ++index[k] >= samples[k].Length) { index[k] = 0; k--; }
+                if (k < 0) yield break;
+            }
+        }
+
+        static string Describe(object[] args)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                var s = args[i] as string;
+                sb.Append(s == null ? args[i].ToString() : "\"" + s + "\"");
+            }
+            return sb.ToString();
+        }
+
+        struct Emitted
+        {
+            public readonly string Label;
+            public readonly string Text;
+            public Emitted(string label, string text) { Label = label; Text = text; }
+        }
+
+        /// <summary>
+        /// The set of members Strings exposes, pinned.
+        ///
+        /// EveryStringStringsCanEmit fails loudly on a parameter shape it cannot call, so nothing
+        /// is silently skipped there. This test covers the other half: it makes ADDING a
+        /// patient-facing string a deliberate, reviewable act rather than a quiet one. A new
+        /// member reaches a patient's eyes; it should not reach them without someone noticing.
+        ///
+        /// A failure here is not a bug report. Add the member's signature to Expected, and while
+        /// you are there give the new string an equality pin in
+        /// UnreviewedCopyOutsideTheSpecTableIsPinnedPendingReview.
+        /// </summary>
+        [Test]
+        public void TheSetOfPatientFacingStringsIsPinned()
+        {
+            var expected = new[]
+            {
+                "String Correct",
+                "String Counter(Int32, Int32)",
+                "String ErrorAssets",
+                "String ErrorMissingPatient",
+                "String FeedbackFor(TrialOutcome)",
+                "String IconFor(TrialOutcome)",
+                "String InstructionsBody(Int32)",
+                "String InstructionsTitle",
+                "String No",
+                "String PracticeBadge",
+                "String PracticeCoaching(TrialOutcome, String)",
+                "String Prompt(Int32)",
+                "String ReadyButton",
+                "String ReadyTitle",
+                "String ScoreLabel",
+                "String SummaryCorrect(Int32, Int32)",
+                "String SummaryScore(Int32)",
+                "String SummaryTitle",
+                "String Timeout",
+                "String Wrong",
+                "String Yes",
+            };
+
+            var actual = new List<string>();
+
+            foreach (var property in typeof(Strings).GetProperties(PublicStatic))
+                actual.Add($"{property.PropertyType.Name} {property.Name}");
+
+            foreach (var method in typeof(Strings).GetMethods(PublicStatic))
+            {
+                if (method.IsSpecialName) continue;
+                var types = new List<string>();
+                foreach (var p in method.GetParameters()) types.Add(p.ParameterType.Name);
+                actual.Add($"{method.ReturnType.Name} {method.Name}({string.Join(", ", types)})");
+            }
+
+            Assert.AreEqual(expected.Length, actual.Count,
+                "the number of public members on Strings changed. Every one of them is text a " +
+                "patient reads.\n  expected: " + string.Join("\n            ", expected) +
+                "\n  actual:   " + string.Join("\n            ", actual));
+            CollectionAssert.AreEquivalent(expected, actual,
+                "the set of public members on Strings changed. Every one of them is text a " +
+                "patient reads.");
+        }
+
+        // ------------------------------------------------------------------ font coverage
+
+        static TMP_FontAsset LoadShippedFontAsset()
+        {
+            var font = Resources.Load<TMP_FontAsset>("Fonts/Sarabun SDF");
+            Assert.IsNotNull(font,
+                "Resources.Load<TMP_FontAsset>(\"Fonts/Sarabun SDF\") returned null. Without this " +
+                "assert every check below would pass vacuously.");
+            Assert.IsNotNull(font.characterLookupTable,
+                "font asset has no character lookup table; every check below would be meaningless.");
+            return font;
         }
 
         /// <summary>
@@ -242,19 +483,12 @@ namespace OneBack.Tests
         [Test]
         public void EveryCharacterStringsCanEmitHasAGlyphInTheShippedFontAsset()
         {
-            var font = Resources.Load<TMP_FontAsset>("Fonts/Sarabun SDF");
-            Assert.IsNotNull(font,
-                "Resources.Load<TMP_FontAsset>(\"Fonts/Sarabun SDF\") returned null. Without this " +
-                "assert every check below would pass vacuously.");
-            Assert.IsNotNull(font.characterLookupTable,
-                "font asset has no character lookup table; HasCharacters returns false for every " +
-                "string regardless of content, which would make the failures below meaningless.");
-
+            var font = LoadShippedFontAsset();
             var failures = new List<string>();
 
-            foreach (var text in EveryStringStringsCanEmit())
+            foreach (var emitted in EveryStringStringsCanEmit())
             {
-                if (font.HasCharacters(text, out uint[] missing, false, false))
+                if (font.HasCharacters(emitted.Text, out uint[] missing, false, false))
                     continue;
 
                 var sb = new StringBuilder();
@@ -271,12 +505,112 @@ namespace OneBack.Tests
                     sb.Append("(nothing reported - the font asset failed to resolve its lookup table)");
                 }
 
-                failures.Add($"\"{text.Replace("\n", "\\n")}\" is missing {sb}");
+                failures.Add($"{emitted.Label} = \"{emitted.Text.Replace("\n", "\\n")}\" is missing {sb}");
             }
 
             Assert.IsEmpty(failures,
                 "the shipped font asset cannot render every string Strings emits; these would " +
                 "draw as missing-glyph boxes for a patient:\n  " + string.Join("\n  ", failures));
+        }
+
+        // ------------------------------------------------------------------ line width
+
+        /// <summary>
+        /// How wide a line of sentence copy may be, in em.
+        ///
+        /// implementation-plan.md Task 11 builds two labels that hold sentences, both 1100 px
+        /// wide. A TMP font size is in the same units as the rect, so the usable width is:
+        ///
+        ///     Prompt        1100 px / 44 pt = 25.00 em
+        ///     FeedbackText  1100 px / 46 pt = 23.91 em   &lt;- the tighter of the two
+        ///
+        /// The budget is the SMALLER number, not the larger. A budget taken from the widest
+        /// label would pass a 24.5 em line that then overflows FeedbackText - and FeedbackText is
+        /// where the practice coaching lands (implementation-plan.md:5853 assigns
+        /// Strings.PracticeCoaching to it), which is the longest copy in the file. Nothing in
+        /// Strings is close to either number today: the widest line is SummaryCorrect at its
+        /// ten-digit extreme, 17.77 em. The tighter budget therefore costs nothing and is the one
+        /// that is actually true.
+        ///
+        /// This is one budget for all of Strings, which is a simplification: FeedbackIcon is
+        /// 200 px at 96 pt = 2.08 em and holds a single glyph. Per-label fit belongs to Task 11,
+        /// which is the code that knows which string goes in which rect.
+        /// </summary>
+        const float LabelBudgetEm = 23.91f;
+
+        /// <summary>
+        /// No line of any string may be wider than the label that has to hold it.
+        ///
+        /// This replaces AllStringsUseExplicitLineBreaksNotAutoWrap, which did not measure what
+        /// its name claimed on three counts, all three proven:
+        ///
+        ///   - It never asserted a '\n' existed, and Prompt(1)/Prompt(2) - both in the array it
+        ///     checked - contain none. The name was false of its own data.
+        ///   - line.Length is not a width. Against Sarabun's own advances, Prompt(2) at the old
+        ///     42-character limit is 17.00 em, a typical 42-character Latin line is 18.52 em, and
+        ///     42 x 'W' is 34.90 em: 2.05x spread for one threshold. The limit was calibrated for
+        ///     Thai and silently permissive for Latin - and Latin is what will flow in from card
+        ///     names and patient_id.
+        ///   - It checked a hardcoded 5 of 25 strings. A reviewer added an 80-character unbroken
+        ///     Thai line as a new member and got 24/24 green.
+        ///
+        /// Width here is summed from the shipped font asset's own horizontal advances, so Thai
+        /// tone and vowel marks contribute their real 0 and 'W' contributes its real 0.83 em.
+        /// The check runs over the reflection enumeration, so it cannot be outgrown.
+        ///
+        /// It deliberately does not also assert that '\n' is present. Yes has no line break and
+        /// that is not a defect; "needs more than one line" is exactly "is wider than the budget",
+        /// which is what this already measures.
+        /// </summary>
+        [Test]
+        public void NoLineIsWiderThanTheLabelThatHasToHoldIt()
+        {
+            var font = LoadShippedFontAsset();
+            var failures = new List<string>();
+
+            foreach (var emitted in EveryStringStringsCanEmit())
+            {
+                foreach (var line in emitted.Text.Split('\n'))
+                {
+                    float em = LineWidthEm(font, line);
+                    if (em <= LabelBudgetEm) continue;
+
+                    failures.Add($"{emitted.Label}: line \"{line}\" is {em:0.00} em wide, over the " +
+                                 $"{LabelBudgetEm:0.00} em budget. Thai has no inter-word spaces " +
+                                 "and TMP ships no Thai segmentation, so this would auto-wrap " +
+                                 "mid-word (spec 8.6). Break it with an explicit \\n.");
+                }
+            }
+
+            Assert.IsEmpty(failures,
+                "these lines do not fit the labels that have to hold them:\n  " +
+                string.Join("\n  ", failures));
+        }
+
+        /// <summary>
+        /// Width of one line in em, summed from the font asset's own advances.
+        ///
+        /// Characters the font cannot draw contribute nothing here on purpose - they are a
+        /// separate, louder failure in
+        /// EveryCharacterStringsCanEmitHasAGlyphInTheShippedFontAsset, and guessing a width for
+        /// them would only blur that.
+        /// </summary>
+        static float LineWidthEm(TMP_FontAsset font, string line)
+        {
+            float pointSize = font.faceInfo.pointSize;
+            Assert.Greater(pointSize, 0f,
+                "font asset reports a sampling point size of 0, which would make every width " +
+                "below infinite or NaN.");
+
+            float total = 0f;
+            foreach (char c in line)
+            {
+                TMP_Character character;
+                if (!font.characterLookupTable.TryGetValue(c, out character)) continue;
+                if (character.glyph == null) continue;
+                total += character.glyph.metrics.horizontalAdvance / pointSize;
+            }
+            return total;
         }
     }
 }

@@ -11,8 +11,12 @@ namespace OneBack.Presentation
     /// escapes for exactly that reason.
     ///
     /// Thai has no inter-word spaces and TextMeshPro ships no Thai word segmentation, so
-    /// auto-wrap breaks mid-word. Every multi-line string below carries an explicit \n and
-    /// is kept short enough to fit - see spec 8.6.
+    /// auto-wrap breaks mid-word. The rule that follows from that is not "multi-line strings
+    /// carry a \n" - that is true by definition and guards nothing. It is: NO LINE HERE, between
+    /// one \n and the next, may be wider than the label that has to hold it, because a line that
+    /// does not fit is a line TMP will wrap mid-word. Roughly 25 em is the budget, measured in
+    /// the font's own advances rather than in characters, and enforced by
+    /// StringsTests.NoLineIsWiderThanTheLabelThatHasToHoldIt - see spec 8.6.
     ///
     /// NOT YET REVIEWED by a native speaker or the clinical lead. See structure.md open item 2.
     /// </summary>
@@ -88,6 +92,13 @@ namespace OneBack.Presentation
         ///
         /// Must never mention lures, targets, or any structural property of the sequence -
         /// see spec 8.5. Coaching explains the RULE, never the SCHEDULE.
+        ///
+        /// referenceCardName is deliberately unused for now. It is not dead: Task 15 already
+        /// calls this with Catalog.GetName(result.Plan.ReferenceCardIndex), so the parameter is
+        /// the agreed shape of the call. Naming the reference card back to a patient mid-practice
+        /// is a spec 8.5 decision that needs clinical review before it lands, not a refactor -
+        /// StringsTests.PracticeCoachingCopyIsPinnedSoItCannotChangeSilently asserts the returns
+        /// do not vary with this argument, so it cannot start being used quietly.
         /// </summary>
         public static string PracticeCoaching(TrialOutcome outcome, string referenceCardName)
         {
