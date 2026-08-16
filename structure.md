@@ -510,6 +510,21 @@ change without touching game code.
 `i-n` that the patient must recall. It is not re-displayed. Only Tier 1's `reshow_reference`
 mode puts it back on screen.
 
+**Fields that are omitted rather than guessed.** Four keys are absent from the JSON when their
+value is not genuinely known. An absent key is a readable "we do not know"; a fabricated one is
+a falsehood that survives into a patient record looking like data.
+
+| Key | Omitted when | Why omission beats a placeholder |
+|---|---|---|
+| `tier_defaulted` | `false` | Presence *is* the signal — it only appears when the tier had to be defaulted. |
+| `lure_false_alarm_rate` | the tier schedules no lures | Tiers 1–2 have no lures; `0.0` would read as "no lure errors", the opposite of "not measured". |
+| `occurred_at` | `TrialRunner` did not stamp the trial | Falling back to `started_at` yields 24 identical, well-formed, plausible timestamps — trial pacing is then unreconstructable and nothing looks wrong. |
+| `display_time_ms` | `outcome == "invalidated"` | An invalidated trial means the tab was backgrounded and **the patient never saw the card**. Emitting the nominal `3000` alongside it affirmatively claims three seconds of screen time for the one trial class defined by its absence. |
+
+> **Task 12 obligation.** `TrialRunner` must set `TrialResult.OccurredAt` as each response window
+> closes. Until it does, `occurred_at` is legitimately absent from every trial — which is the
+> intended behaviour, not a gap to paper over in the payload builder.
+
 ### 9.2 Send policy — the patient is never blocked on the network
 
 - **One batched POST** at session end
