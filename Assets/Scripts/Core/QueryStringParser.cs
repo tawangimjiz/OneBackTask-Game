@@ -49,9 +49,23 @@ namespace OneBack.Core
             return string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
+        /// <summary>
+        /// Percent-decodes a fragment.
+        ///
+        /// Decoding happens at the BYTE level and the whole byte run is converted to text
+        /// exactly once, at the end. Percent-encoded UTF-8 is multi-byte: widening each
+        /// decoded byte into its own char turns a Thai name like สมชาย
+        /// (%E0%B8%AA%E0%B8%A1%E0%B8%8A%E0%B8%B2%E0%B8%A2) into 15 mojibake characters, and
+        /// a corrupted patient identifier reaching the record silently is the worst outcome
+        /// this codebase has.
+        ///
+        /// Malformed input is still never fatal: an unfinished or non-hex escape is emitted
+        /// literally, and undecodable byte runs become U+FFFD rather than an exception.
+        /// A mangled URL must never stop a patient from reaching the game.
+        /// </summary>
         private static string Decode(string s)
         {
-            var sb = new StringBuilder(s.Length);
+            var bytes = new List<byte>(s.Length);
 
             for (int i = 0; i < s.Length; i++)
             {
@@ -59,21 +73,31 @@ namespace OneBack.Core
 
                 if (c == '+')
                 {
-                    sb.Append(' ');
+                    bytes.Add((byte)' ');
                 }
                 else if (c == '%' && i + 2 < s.Length &&
                          TryHex(s[i + 1], out int hi) && TryHex(s[i + 2], out int lo))
                 {
-                    sb.Append((char)((hi << 4) | lo));
+                    bytes.Add((byte)((hi << 4) | lo));
                     i += 2;
+                }
+                else if (c <= 0x7F)
+                {
+                    bytes.Add((byte)c);
                 }
                 else
                 {
-                    sb.Append(c);
+                    // Unencoded non-ASCII can legally reach us from a pasted or
+                    // browser-normalised URL. Encode it properly instead of casting it to a
+                    // byte, which would truncate it silently. Surrogate pairs are kept whole.
+                    int run = char.IsHighSurrogate(c) && i + 1 < s.Length &&
+                              char.IsLowSurrogate(s[i + 1]) ? 2 : 1;
+                    bytes.AddRange(Encoding.UTF8.GetBytes(s.Substring(i, run)));
+                    i += run - 1;
                 }
             }
 
-            return sb.ToString();
+            return Encoding.UTF8.GetString(bytes.ToArray());
         }
 
         private static bool TryHex(char c, out int value)

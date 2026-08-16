@@ -23,10 +23,25 @@ namespace OneBack.Core
         [JsonProperty("player_answer")] public string PlayerAnswer { get; set; }
         [JsonProperty("outcome")] public string Outcome { get; set; }
         [JsonProperty("response_time_ms")] public int ResponseTimeMs { get; set; }
-        [JsonProperty("display_time_ms")] public int DisplayTimeMs { get; set; }
+
+        /// <summary>
+        /// How long the probe was actually on screen. Null on an invalidated trial: the tab
+        /// was backgrounded and the patient never saw the card, so stamping the nominal
+        /// probe duration there would affirmatively claim a display that did not happen.
+        /// </summary>
+        [JsonProperty("display_time_ms", NullValueHandling = NullValueHandling.Ignore)]
+        public int? DisplayTimeMs { get; set; }
+
         [JsonProperty("points_awarded")] public int PointsAwarded { get; set; }
         [JsonProperty("combo_streak")] public int ComboStreak { get; set; }
-        [JsonProperty("occurred_at")] public DateTime OccurredAt { get; set; }
+
+        /// <summary>
+        /// Wall-clock time the trial's response window closed. Null - and therefore omitted -
+        /// when it was never recorded. An unknown timestamp must be absent, never invented:
+        /// a plausible fabricated time is indistinguishable from a real one downstream.
+        /// </summary>
+        [JsonProperty("occurred_at", NullValueHandling = NullValueHandling.Ignore)]
+        public DateTime? OccurredAt { get; set; }
     }
 
     public sealed class GameScoreDto
@@ -165,10 +180,12 @@ namespace OneBack.Core
                     PlayerAnswer = t.AnswerCode,
                     Outcome = t.OutcomeCode,
                     ResponseTimeMs = t.ResponseTimeMs,
-                    DisplayTimeMs = input.Config.ProbeMs,
+                    DisplayTimeMs = t.Outcome == TrialOutcome.Invalidated
+                        ? (int?)null
+                        : input.Config.ProbeMs,
                     PointsAwarded = t.PointsAwarded,
                     ComboStreak = t.ComboStreakAfter,
-                    OccurredAt = t.OccurredAt == default ? input.StartedAt : t.OccurredAt
+                    OccurredAt = t.OccurredAt == default ? (DateTime?)null : t.OccurredAt
                 }).ToList(),
 
                 GameScore = new GameScoreDto
