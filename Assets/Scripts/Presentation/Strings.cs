@@ -1,0 +1,140 @@
+using OneBack.Core;
+
+namespace OneBack.Presentation
+{
+    /// <summary>
+    /// Every patient-facing string. See spec section 8.7.
+    ///
+    /// This file must stay UTF-8. A cp1252 save mangles every Thai literal below into text that
+    /// is still non-null and still non-empty, so most tests would go on passing while a patient
+    /// saw garbage. StringsTests.ThaiLiteralsSurvivedFileEncoding pins the bytes with \uXXXX
+    /// escapes for exactly that reason.
+    ///
+    /// Thai has no inter-word spaces and TextMeshPro ships no Thai word segmentation, so
+    /// auto-wrap breaks mid-word. Every multi-line string below carries an explicit \n and
+    /// is kept short enough to fit - see spec 8.6.
+    ///
+    /// NOT YET REVIEWED by a native speaker or the clinical lead. See structure.md open item 2.
+    /// </summary>
+    public static class Strings
+    {
+        /// <summary>The comparison question. Wording depends on n.</summary>
+        public static string Prompt(int nBack) => nBack >= 2
+            ? "ไพ่ใบนี้เหมือนกับไพ่เมื่อสองใบก่อนหรือไม่?"
+            : "ไพ่ใบนี้เหมือนกับใบก่อนหน้าหรือไม่?";
+
+        public static string Yes => "ใช่";
+        public static string No => "ไม่ใช่";
+
+        public static string Correct => "ถูกต้อง!";
+        public static string Wrong => "ไม่ถูกต้อง";
+        public static string Timeout => "หมดเวลา";
+
+        public static string ScoreLabel => "คะแนน";
+
+        public static string Counter(int current, int total) => $"ข้อ {current} / {total}";
+
+        public static string ReadyTitle => "พร้อมเริ่มหรือยัง?";
+        public static string ReadyButton => "เริ่ม";
+
+        public static string PracticeBadge => "แบบฝึกหัด";
+
+        public static string InstructionsTitle => "วิธีเล่น";
+
+        public static string InstructionsBody(int nBack) => nBack >= 2
+            ? "ไพ่จะปรากฏทีละใบ\n" +
+              "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +
+              "กับไพ่เมื่อสองใบก่อนหน้า\n" +
+              "ถ้าเหมือนกันให้กด ใช่\n" +
+              "ถ้าไม่เหมือนให้กด ไม่ใช่"
+            : "ไพ่จะปรากฏทีละใบ\n" +
+              "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +
+              "กับไพ่ใบก่อนหน้า\n" +
+              "ถ้าเหมือนกันให้กด ใช่\n" +
+              "ถ้าไม่เหมือนให้กด ไม่ใช่";
+
+        public static string SummaryTitle => "สรุปผล";
+
+        public static string SummaryCorrect(int correct, int total) =>
+            $"ตอบถูก {correct} จาก {total} ข้อ";
+
+        public static string SummaryScore(int points) => $"{ScoreLabel} {points}";
+
+        public static string ErrorMissingPatient =>
+            "ไม่พบข้อมูลผู้เข้าร่วม\n" +
+            "กรุณาติดต่อเจ้าหน้าที่";
+
+        public static string ErrorAssets =>
+            "ไม่สามารถโหลดไพ่ได้\n" +
+            "กรุณาติดต่อเจ้าหน้าที่";
+
+        /// <summary>Short feedback line shown after every trial.</summary>
+        public static string FeedbackFor(TrialOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case TrialOutcome.Hit:
+                case TrialOutcome.CorrectRejection:
+                    return Correct;
+                case TrialOutcome.Omission:
+                    return Timeout;
+                default:
+                    return Wrong;
+            }
+        }
+
+        /// <summary>
+        /// Extra coaching shown only during the practice block.
+        ///
+        /// Must never mention lures, targets, or any structural property of the sequence -
+        /// see spec 8.5. Coaching explains the RULE, never the SCHEDULE.
+        /// </summary>
+        public static string PracticeCoaching(TrialOutcome outcome, string referenceCardName)
+        {
+            switch (outcome)
+            {
+                case TrialOutcome.Hit:
+                case TrialOutcome.CorrectRejection:
+                    return "ถูกต้องแล้ว ทำต่อได้เลย";
+                case TrialOutcome.Omission:
+                    return "ลองตอบให้ทันเวลานะ";
+                case TrialOutcome.Anticipation:
+                    return "ค่อยๆ ดูไพ่ก่อนตอบนะ";
+                case TrialOutcome.Invalidated:
+                    return "ข้อนี้ข้ามไป";
+                default:
+                    return "ไพ่ก่อนหน้าคือใบที่ต่างออกไป\nลองดูใหม่อีกครั้ง";
+            }
+        }
+
+        /// <summary>
+        /// Symbol shown alongside feedback text, so colour is never the only cue (spec 8.8).
+        ///
+        /// These are NOT the obvious U+2713 CHECK MARK / U+2717 BALLOT X. Sarabun's cmap
+        /// contains no check mark and no ballot X at any codepoint, so those two would render as
+        /// TMP's missing-glyph box on every trial of every session - turning the accessibility
+        /// feature into nothing at all for exactly the patients whose red/green discrimination
+        /// spec 8.8 is worried about. U+221A SQUARE ROOT is the tick-shaped mark Sarabun does
+        /// ship, and U+00D7 MULTIPLICATION SIGN is the conventional wrong-mark.
+        ///
+        /// StringsTests.EveryCharacterStringsCanEmitHasAGlyphInTheShippedFontAsset holds this
+        /// honest: any icon added here that the font cannot draw fails the build.
+        ///
+        /// The choice of mark is on the native-speaker / clinical review list with the section
+        /// 8.7 copy - a Thai reader may not read a square-root sign as "correct".
+        /// </summary>
+        public static string IconFor(TrialOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case TrialOutcome.Hit:
+                case TrialOutcome.CorrectRejection:
+                    return "√"; // SQUARE ROOT
+                case TrialOutcome.Omission:
+                    return "…"; // HORIZONTAL ELLIPSIS
+                default:
+                    return "×"; // MULTIPLICATION SIGN
+            }
+        }
+    }
+}
