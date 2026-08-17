@@ -69,20 +69,41 @@ namespace OneBack.Core.Tests
 
         /// <summary>
         /// A declared-but-never-called extern is the half of name drift that set equality cannot
-        /// see: the pair matches, and the function is simply unreachable. Every extern must appear
-        /// at least twice in the file - once declared, once called.
+        /// see: the pair matches, and the function is simply unreachable.
+        ///
+        /// THIS TEST WAS SATISFIED BY A CODE COMMENT. It used to count occurrences of the bare symbol
+        /// across the whole file and require more than one. A reviewer deleted the ONLY real call -
+        /// `var ptr = OneBackGetQueryString();` replaced with `IntPtr.Zero` - and the suite stayed
+        /// fully green, because the name still occurred on the declaration and in a `//` comment two
+        /// lines above. The consequence had it been real: GetQueryString() returns empty in a WebGL
+        /// build, so EVERY patient hits spec 9.3's missing-patient_id hard fail, and the one test that
+        /// exists to catch that says nothing. Margins were 3, 3, 2 and 2 occurrences per symbol.
+        ///
+        /// It now counts CALL SITES in code with comments and string literals blanked out, and
+        /// subtracts the declaration itself by position rather than by guessing at a count.
         /// </summary>
         [Test]
         public void EveryExternIsActuallyCalledFromManagedCode()
         {
             string bridge = ReadProjectFile(BridgeRelative);
+            string codeOnly = BlankOut(bridge, cSharp: true, blankStringLiterals: true);
 
-            foreach (var name in InternalExterns(bridge))
+            var declarations = ExternDeclarations(bridge);
+            Assert.IsNotEmpty(declarations,
+                "no [DllImport(\"__Internal\")] externs were found in " + BridgeRelative);
+
+            foreach (var declaration in declarations)
             {
-                int uses = Regex.Matches(bridge, @"\b" + Regex.Escape(name) + @"\b").Count;
-                Assert.Greater(uses, 1,
-                    "extern '" + name + "' is declared in " + BridgeRelative + " but never called, " +
-                    "so the browser behaviour it wraps can never happen.");
+                var calls = Regex.Matches(codeOnly, @"\b" + Regex.Escape(declaration.Name) + @"\s*\(")
+                    .Cast<Match>()
+                    .Where(m => m.Index != declaration.NameIndex)
+                    .ToList();
+
+                Assert.IsNotEmpty(calls,
+                    "extern '" + declaration.Name + "' is declared in " + BridgeRelative + " but is " +
+                    "never CALLED from executable code, so the browser behaviour it wraps can never " +
+                    "happen. Occurrences in comments and string literals do not count - that is " +
+                    "exactly the hole this test used to have.");
             }
         }
 
@@ -102,23 +123,116 @@ namespace OneBack.Core.Tests
                 "this test to read it.");
         }
 
+
         /// <summary>
-        /// The unmarshalling side of the same unverifiable block. PtrToStringAuto is UTF-16 on
-        /// Windows and the jslib writes UTF-8, so a pure-ASCII query string would survive either
-        /// way - the defect only appears once a percent-decoded Thai value arrives. See
-        /// BridgeStringMarshallingTests for the behavioural proof that these two differ.
+        /// Names matching is not enough: the ARITY has to match too.
+        ///
+        /// The name guard catches a rename. It says nothing about a jslib function that grows a
+        /// parameter while its extern does not, or the reverse. In a WebGL build that is not a link
+        /// error - the call still resolves - the callee simply reads a garbage argument or undefined,
+        /// and the failure surfaces as wrong behaviour rather than as a crash. Since nothing in this
+        /// project compiled the #if UNITY_WEBGL block until the WebGL module was installed, arity
+        /// drift was exactly as invisible as name drift, and the extractor already had both numbers
+        /// in hand.
+        ///
+        /// Void-returning jslib functions with no C# counterpart are the name guard's business, not
+        /// this one's: this test only compares the pairs that DO match by name.
         /// </summary>
         [Test]
-        public void TheQueryStringIsUnmarshalledAsUtf8NotAuto()
+        public void EveryExternAgreesWithItsJslibFunctionOnParameterCount()
         {
+            string jslib = ReadProjectFile(JslibRelative);
             string bridge = ReadProjectFile(BridgeRelative);
 
-            Assert.IsTrue(bridge.Contains("Marshal.PtrToStringUTF8"),
-                BridgeRelative + " does not use Marshal.PtrToStringUTF8. The jslib writes UTF-8 " +
-                "via stringToUTF8.");
-            Assert.IsFalse(bridge.Contains("PtrToStringAuto"),
-                BridgeRelative + " uses Marshal.PtrToStringAuto, which is UTF-16 on Windows and " +
-                "would mojibake any non-ASCII patient_id.");
+            var jsArity = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Match m in Regex.Matches(jslib, @"^\s{2}(\w+)\s*:\s*function\s*\(([^)]*)\)",
+                                              RegexOptions.Multiline))
+            {
+                string args = m.Groups[2].Value.Trim();
+                jsArity[m.Groups[1].Value] =
+                    args.Length == 0 ? 0 : args.Split(',').Length;
+            }
+
+            var csArity = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Match m in Regex.Matches(
+                         bridge,
+                         @"\[DllImport\s*\(\s*""__Internal""\s*\)\s*\][^;(]*?\bextern\b[^;(]*?(\w+)\s*\(([^)]*)\)",
+                         RegexOptions.Singleline))
+            {
+                string args = m.Groups[2].Value.Trim();
+                csArity[m.Groups[1].Value] =
+                    args.Length == 0 ? 0 : args.Split(',').Length;
+            }
+
+            Assert.IsNotEmpty(csArity, "no externs parsed from " + BridgeRelative);
+
+            var mismatches = new List<string>();
+            foreach (var pair in csArity)
+            {
+                if (!jsArity.TryGetValue(pair.Key, out int jsCount)) continue; // name guard's job
+                if (jsCount != pair.Value)
+                    mismatches.Add(pair.Key + ": C# declares " + pair.Value +
+                                   " parameter(s), the .jslib function takes " + jsCount);
+            }
+
+            Assert.IsEmpty(mismatches,
+                "extern and .jslib signatures disagree on parameter count. In a WebGL player this " +
+                "is not a link error - the call resolves and the callee reads undefined - so it " +
+                "shows up as wrong behaviour, not as a crash:\n  " + string.Join("\n  ", mismatches));
+        }
+
+        /// <summary>
+        /// The unmarshalling side of the same unverifiable block: the jslib writes UTF-8 via
+        /// stringToUTF8, so the managed side must read UTF-8.
+        ///
+        /// WHAT THIS IS NOT. An earlier version of this test - and the commit message that came with
+        /// it - claimed PtrToStringAuto would "mojibake any non-ASCII patient_id", on the strength of
+        /// BridgeStringMarshallingTests observing Marshal.SystemDefaultCharSize == 2 and UTF-16
+        /// mangling. That observation is real but it is the EDITOR's Mono-on-Windows runtime, and the
+        /// line it justifies only ever executes under IL2CPP/Emscripten. The generated player code
+        /// settles it - mscorlib__17.cpp, Marshal's class constructor:
+        ///
+        ///     L_0 = Environment_get_IsRunningOnWindows(...);
+        ///     if (L_0) goto IL_0010;   // Windows -> 2
+        ///     G_B3_0 = 1;              // not Windows -> 1
+        ///     ___SystemDefaultCharSize = G_B3_0;
+        ///
+        /// In a WebGL player IsRunningOnWindows is false, so SystemDefaultCharSize is 1 and
+        /// PtrToStringAuto takes the ANSI path, which marshals UTF-8. It would most likely have
+        /// WORKED.
+        ///
+        /// So this guard exists to remove a PLATFORM-DEPENDENT AMBIGUITY from code that no compiler
+        /// in this project could check until the WebGL module was installed - not to fix a live bug.
+        /// PtrToStringAuto's meaning depends on the host OS; PtrToStringUTF8's does not, and the
+        /// jslib's encoding is not in question.
+        ///
+        /// It asserts against the CALL SITE, not the file's text. Both halves used to be defeatable:
+        /// the "uses UTF8" half passed with the real call deleted, because a doc comment contains the
+        /// literal "Marshal.PtrToStringUTF8"; and the "not Auto" half let Marshal.PtrToStringUni
+        /// through - a genuinely wrong UTF-16 reader that simply is not spelled "Auto".
+        /// </summary>
+        [Test]
+        public void TheQueryStringIsUnmarshalledAsUtf8NotAnAmbiguousOrUtf16Reader()
+        {
+            string bridge = ReadProjectFile(BridgeRelative);
+            string codeOnly = BlankOut(bridge, cSharp: true, blankStringLiterals: true);
+
+            Assert.IsTrue(Regex.IsMatch(codeOnly, @"\bMarshal\s*\.\s*PtrToStringUTF8\s*\("),
+                BridgeRelative + " never CALLS Marshal.PtrToStringUTF8. The jslib writes UTF-8 via " +
+                "stringToUTF8, so the managed side must read UTF-8. Occurrences in comments do not " +
+                "count - that is exactly the hole this test used to have.");
+
+            // Every reader whose result is UTF-16, or whose encoding depends on the host OS.
+            foreach (var banned in new[] { "PtrToStringAuto", "PtrToStringUni", "PtrToStringBSTR" })
+            {
+                Assert.IsFalse(Regex.IsMatch(codeOnly, @"\bMarshal\s*\.\s*" + banned + @"\s*\("),
+                    BridgeRelative + " calls Marshal." + banned + ". " +
+                    (banned == "PtrToStringAuto"
+                        ? "Auto's encoding depends on the host OS (UTF-16 where SystemDefaultCharSize " +
+                          "is 2, UTF-8 where it is 1), and that ambiguity is the thing this project " +
+                          "chose to remove."
+                        : banned + " decodes UTF-16, and the jslib writes UTF-8."));
+            }
         }
 
         /// <summary>
@@ -310,6 +424,122 @@ namespace OneBack.Core.Tests
             }
 
             return result;
+        }
+
+
+        /// <summary>
+        /// One [DllImport("__Internal")] extern, with the character offset of its own name so a
+        /// call-site scan can exclude the declaration by POSITION rather than by assuming how many
+        /// times the name is allowed to appear. Counting was the bug this replaces.
+        /// </summary>
+        internal readonly struct ExternDeclaration
+        {
+            public readonly string Name;
+            public readonly int NameIndex;
+
+            public ExternDeclaration(string name, int nameIndex)
+            {
+                Name = name;
+                NameIndex = nameIndex;
+            }
+        }
+
+        internal static List<ExternDeclaration> ExternDeclarations(string source)
+        {
+            var result = new List<ExternDeclaration>();
+
+            foreach (Match m in Regex.Matches(
+                         source,
+                         @"\[DllImport\s*\(\s*""__Internal""\s*\)\s*\][^;(]*?\bextern\b[^;(]*?(\w+)\s*\(",
+                         RegexOptions.Singleline))
+            {
+                result.Add(new ExternDeclaration(m.Groups[1].Value, m.Groups[1].Index));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Replaces comments - and optionally string literals - with spaces of the SAME LENGTH, so
+        /// every surviving character keeps its original index and a caller can still compare
+        /// positions against the untouched source.
+        ///
+        /// Blanking rather than deleting is the whole point: ExternDeclarations records the
+        /// declaration's offset in the raw text, and the call-site scan runs over the blanked text.
+        /// Those two indices only mean the same thing if the transformation preserves length.
+        /// </summary>
+        internal static string BlankOut(string source, bool cSharp, bool blankStringLiterals)
+        {
+            var chars = source.ToCharArray();
+            int i = 0;
+
+            while (i < chars.Length)
+            {
+                char c = chars[i];
+                char next = i + 1 < chars.Length ? chars[i + 1] : '\0';
+
+                if (c == '/' && next == '/')
+                {
+                    while (i < chars.Length && chars[i] != '\n') chars[i++] = ' ';
+                    continue;
+                }
+
+                if (c == '/' && next == '*')
+                {
+                    while (i < chars.Length && !(chars[i] == '*' && i + 1 < chars.Length && chars[i + 1] == '/'))
+                    {
+                        if (chars[i] != '\n') chars[i] = ' ';
+                        i++;
+                    }
+                    // The closing */ itself.
+                    if (i < chars.Length) chars[i++] = ' ';
+                    if (i < chars.Length) chars[i++] = ' ';
+                    continue;
+                }
+
+                if (blankStringLiterals && (c == '"' || c == '\''))
+                {
+                    char quote = c;
+                    // Verbatim strings have no escapes; @ sits one character back.
+                    bool verbatim = quote == '"' && i > 0 && chars[i - 1] == '@';
+                    chars[i++] = ' ';
+
+                    while (i < chars.Length)
+                    {
+                        if (!verbatim && chars[i] == '\\' && i + 1 < chars.Length)
+                        {
+                            chars[i] = ' ';
+                            chars[i + 1] = ' ';
+                            i += 2;
+                            continue;
+                        }
+
+                        if (chars[i] == quote)
+                        {
+                            // "" inside a verbatim string is an escaped quote, not the end.
+                            if (verbatim && i + 1 < chars.Length && chars[i + 1] == quote)
+                            {
+                                chars[i] = ' ';
+                                chars[i + 1] = ' ';
+                                i += 2;
+                                continue;
+                            }
+
+                            chars[i++] = ' ';
+                            break;
+                        }
+
+                        if (chars[i] != '\n') chars[i] = ' ';
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                i++;
+            }
+
+            return new string(chars);
         }
 
         // ---------------------------------------------------------------- plumbing

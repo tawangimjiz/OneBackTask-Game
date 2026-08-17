@@ -116,9 +116,11 @@ namespace OneBack.Core.Tests
         }
 
         /// <summary>
-        /// Strictly greater than the threshold. At exactly the threshold the evidence is
-        /// indistinguishable from a slow frame, and this detector's action is to throw away a trial,
-        /// so the boundary is set where a false positive costs data rather than fabricates it.
+        /// Strictly greater than the threshold: exactly the threshold KEEPS the trial. Note that this
+        /// is the one boundary where the class's "biased toward discarding" framing does not hold -
+        /// at equality it discards nothing. Exact equality between two doubles read off a clock is
+        /// measure-zero, so this pins a definition rather than a behaviour anybody will meet; the
+        /// class comment now says so instead of implying the bias is universal.
         /// </summary>
         [Test]
         public void ExactlyTheThresholdIsNotAGap()
@@ -233,6 +235,253 @@ namespace OneBack.Core.Tests
             Assert.AreEqual(1234d, With(new FakeClock(), 1234d).ThresholdMs);
             Assert.AreEqual(WallClockGapDetector.DefaultThresholdMs,
                             new WallClockGapDetector().ThresholdMs);
+        }
+
+        // ------------------------------------------------- the SHIPPED default, pinned from outside
+
+        /// <summary>
+        /// The number that decides whether spec 9.3's only provable blur detector ever fires was
+        /// guarded by nothing. Every test above passes its own threshold through the With() helper,
+        /// the real-clock test passes 20, and the test directly above compares the constant to a
+        /// default-constructed instance - which is true for any value the constant could hold.
+        /// Changing DefaultThresholdMs from 1000 to 600000 (ten minutes) therefore left the entire
+        /// suite green while switching blur detection off for every session.
+        ///
+        /// UPPER BOUND, and it comes from TierConfig rather than from this constant. A gap that begins
+        /// inside a response window must be detected before that window closes, because a window that
+        /// closes unnoticed is recorded as an omission the patient never had a chance at - the exact
+        /// fabricated miss spec 9.3 exists to prevent. So the threshold has to be strictly smaller
+        /// than the shortest response window any tier ships with.
+        /// </summary>
+        [Test]
+        public void TheShippedDefaultIsSmallerThanTheShortestResponseWindowAnyTierUses()
+        {
+            for (int tier = 1; tier <= 3; tier++)
+            {
+                var config = TierConfig.ForTier(tier);
+
+                Assert.Less(WallClockGapDetector.DefaultThresholdMs, config.ResponseTimeoutMs,
+                    "tier " + tier + " gives the patient " + config.ResponseTimeoutMs +
+                    " ms to answer, but the gap threshold is " +
+                    WallClockGapDetector.DefaultThresholdMs + " ms. A blur that starts inside the " +
+                    "response window would not be seen before the window closed and scored an " +
+                    "omission the patient never had a chance at.");
+
+                Assert.Less(WallClockGapDetector.DefaultThresholdMs, config.ProbeMs + config.BlankMs,
+                    "tier " + tier + " shows the probe for " + config.ProbeMs + " ms after a " +
+                    config.BlankMs + " ms blank, and the gap threshold is longer than both together, " +
+                    "so a tab hidden across the whole probe would not register.");
+            }
+        }
+
+        /// <summary>
+        /// LOWER BOUND, from spec 5 rather than from this constant: "Browser frame-locked timing |
+        /// RT resolution about 16ms". A threshold anywhere near frame time would report ordinary
+        /// hitches - GC, a first-use shader compile, a texture upload on a tablet - as backgrounded
+        /// tabs and throw away good trials. The safety factor is stated here rather than assumed, so
+        /// somebody lowering the constant has to argue with a number instead of with a comment.
+        /// </summary>
+        [Test]
+        public void TheShippedDefaultIsManyFramesAboveTheBrowsersFrameTime()
+        {
+            const double browserFrameMs = 16.7d;     // spec 5: RT resolution is frame-locked, ~16 ms
+            const int safetyFactorInFrames = 20;     // a 20-frame stall is not a hitch, it is a stop
+
+            Assert.GreaterOrEqual(WallClockGapDetector.DefaultThresholdMs,
+                browserFrameMs * safetyFactorInFrames,
+                "the gap threshold is " + WallClockGapDetector.DefaultThresholdMs + " ms, which is " +
+                "less than " + safetyFactorInFrames + " frames at the " + browserFrameMs +
+                " ms frame time spec 5 states. At that setting ordinary frame hitches would be " +
+                "reported as backgrounded tabs and good trials would be discarded.");
+        }
+
+        /// <summary>
+        /// The shipped default exercised as BEHAVIOUR, through the parameterless-threshold
+        /// constructor, with two numbers that owe nothing to the constant: a 100 ms hitch is a bad
+        /// frame and must be kept, a 3 s absence is a person looking at a notification and must be
+        /// caught. Any default that fails to separate those two is not usable, whichever direction it
+        /// was moved in.
+        /// </summary>
+        [Test]
+        public void TheShippedDefaultKeepsAHundredMillisecondHitchAndCatchesAThreeSecondAbsence()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);   // no threshold argument: the SHIPPED one
+
+            clock.NowMs += 100d;
+            Assert.IsFalse(d.Tick(),
+                "a 100 ms frame hitch was reported as a backgrounded tab by the shipped default " +
+                "threshold of " + d.ThresholdMs + " ms, so real trials would be thrown away.");
+
+            clock.NowMs += 3_000d;
+            Assert.IsTrue(d.Tick(),
+                "a 3 s absence was NOT reported by the shipped default threshold of " +
+                d.ThresholdMs + " ms. Spec 9.3's tab-backgrounded case would go undetected and the " +
+                "trial would be recorded as a miss the patient never had a chance at.");
+
+            Assert.AreEqual(1, d.GapCount);
+            Assert.AreEqual(3_000d, d.LastGapMs, 0.001d);
+        }
+
+        // ------------------------------------------------- the tick cadence contract
+
+        /// <summary>
+        /// The integration error Task 15 is most likely to make. Every other test in this fixture
+        /// drives Tick() in a tight loop, so nothing here could tell "the player loop stopped" from
+        /// "the caller stopped calling" - and a caller that ticks once per TRIAL sees a gap on every
+        /// trial, invalidates all 20, flips spec 9.4's data_quality at >25% unusable and leaves the
+        /// session worth nothing. That is twenty times the cost the class comment used to claim.
+        /// </summary>
+        [Test]
+        public void TickingOncePerTrialInsteadOfOncePerFrameIsVisible()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);
+
+            // Twenty scored trials, polled once each. Each trial is longer than the threshold.
+            for (int trial = 0; trial < 20; trial++)
+            {
+                clock.NowMs += 6_000d;
+                d.Tick();
+                d.ConsumeGap();
+            }
+
+            Assert.AreEqual(20, d.GapCount);
+            Assert.AreEqual(20L, d.TickCount);
+            Assert.IsTrue(d.CadenceLooksWrong,
+                "twenty ticks reported twenty gaps and the detector still called that a plausible " +
+                "session. Nothing then tells anybody why every trial was thrown away.");
+            StringAssert.Contains("CADENCE LOOKS WRONG", d.Diagnostics);
+            StringAssert.Contains("once-per-FRAME", d.Diagnostics);
+        }
+
+        /// <summary>
+        /// The other direction, which matters just as much: a correct once-per-frame caller whose
+        /// patient really did background the tab a couple of times must NOT be accused of a cadence
+        /// bug. A verdict that fires on real sessions would train Task 15 to ignore it.
+        /// </summary>
+        [Test]
+        public void ARealSessionWithGenuineBlursIsNotAccusedOfACadenceBug()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);
+
+            for (int frame = 0; frame < 600; frame++)
+            {
+                clock.NowMs += 16.7d;
+                d.Tick();
+
+                if (frame == 120 || frame == 400)      // two real backgroundings
+                {
+                    clock.NowMs += 9_000d;
+                    Assert.IsTrue(d.Tick());
+                    d.ConsumeGap();
+                }
+            }
+
+            Assert.AreEqual(2, d.GapCount);
+            Assert.IsFalse(d.CadenceLooksWrong,
+                "two genuine blurs across 600 frames were reported as a caller bug: " + d.Diagnostics);
+            Assert.IsFalse(d.Diagnostics.Contains("CADENCE LOOKS WRONG"), d.Diagnostics);
+        }
+
+        /// <summary>
+        /// A handful of gaps at the very start of a session is not enough evidence to blame the
+        /// caller - a boot frame, a first-use shader compile or a patient who backgrounded the tab
+        /// immediately all look like that. The verdict waits for enough ticks to mean something.
+        /// </summary>
+        [Test]
+        public void TheCadenceVerdictWaitsUntilThereAreEnoughTicksToMeanAnything()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);
+
+            for (int i = 0; i < WallClockGapDetector.MinTicksForCadenceVerdict - 1; i++)
+            {
+                clock.NowMs += 6_000d;
+                d.Tick();
+                d.ConsumeGap();
+            }
+
+            Assert.IsFalse(d.CadenceLooksWrong, d.Diagnostics);
+
+            clock.NowMs += 6_000d;
+            d.Tick();
+            Assert.IsTrue(d.CadenceLooksWrong, d.Diagnostics);
+        }
+
+        [Test]
+        public void TickCountAndTheCadenceVerdictAreClearedByReset()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);
+
+            for (int i = 0; i < 10; i++) { clock.NowMs += 6_000d; d.Tick(); }
+            Assert.IsTrue(d.CadenceLooksWrong);
+
+            d.Reset();
+
+            Assert.AreEqual(0L, d.TickCount);
+            Assert.IsFalse(d.CadenceLooksWrong);
+            Assert.IsFalse(d.Diagnostics.Contains("CADENCE LOOKS WRONG"));
+        }
+
+        /// <summary>
+        /// A backwards clock still is not a gap - see ABackwardsClockIsNotReportedAsAGap - but it used
+        /// to vanish entirely, and a source that goes backwards has silently stopped detecting blur.
+        /// The docstring claimed a bias toward discarding data while quietly swallowing the one case
+        /// that discards nothing. Counted and reported instead.
+        /// </summary>
+        [Test]
+        public void ABackwardsClockIsCountedAndReportedRatherThanSwallowed()
+        {
+            var clock = new FakeClock { NowMs = 10_000d };
+            var d = new WallClockGapDetector(clock.Read);
+
+            clock.NowMs = 1_000d;
+            Assert.IsFalse(d.Tick());
+            clock.NowMs = 400d;
+            Assert.IsFalse(d.Tick());
+
+            Assert.AreEqual(0, d.GapCount, "a backwards step must never be scored as a gap");
+            Assert.AreEqual(2, d.BackwardsStepCount);
+            Assert.AreEqual(-9_000d, d.WorstBackwardsStepMs, 0.001d);
+            StringAssert.Contains("backwardsSteps=2", d.Diagnostics);
+            StringAssert.Contains("not monotonic", d.Diagnostics);
+        }
+
+        [Test]
+        public void AForwardOnlyClockReportsNoBackwardsSteps()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read);
+
+            for (int i = 0; i < 50; i++) { clock.NowMs += 16.7d; d.Tick(); }
+
+            Assert.AreEqual(0, d.BackwardsStepCount);
+            Assert.AreEqual(0d, d.WorstBackwardsStepMs);
+            StringAssert.Contains("backwardsSteps=0", d.Diagnostics);
+            Assert.IsFalse(d.Diagnostics.Contains("not monotonic"));
+        }
+
+        /// <summary>
+        /// The diagnostic line is the sentence somebody reads when a session came back with nothing
+        /// usable, so it has to carry the numbers that explain it rather than just a verdict.
+        /// </summary>
+        [Test]
+        public void TheDiagnosticLineNamesTheTicksTheGapsAndTheThreshold()
+        {
+            var clock = new FakeClock();
+            var d = new WallClockGapDetector(clock.Read, 1000d);
+
+            clock.NowMs += 16.7d;
+            d.Tick();
+            clock.NowMs += 4_500d;
+            d.Tick();
+
+            StringAssert.Contains("1 gap(s) in 2 tick(s)", d.Diagnostics);
+            StringAssert.Contains("1000 ms threshold", d.Diagnostics);
+            StringAssert.Contains("lastGapMs=4500", d.Diagnostics);
         }
 
         /// <summary>

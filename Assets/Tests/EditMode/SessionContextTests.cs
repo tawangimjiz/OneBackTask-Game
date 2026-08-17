@@ -94,9 +94,17 @@ namespace OneBack.Core.Tests
         {
             Assert.AreEqual(9, SessionContext.FromQueryString("?patient_id=a&tier=9").RequestedTier);
             Assert.AreEqual(-2, SessionContext.FromQueryString("?patient_id=a&tier=-2").RequestedTier);
-            Assert.AreEqual(0, SessionContext.FromQueryString("?patient_id=a&tier=abc").RequestedTier,
-                "an unparseable tier has no number to report, so 0 is the 'nothing usable' sentinel");
-            Assert.AreEqual(0, SessionContext.FromQueryString("?patient_id=a").RequestedTier);
+            // null, not 0. 0 used to be the "nothing usable" sentinel, which collided with a
+            // clinician actually typing tier=0: telemetry could not tell "they asked for 0" from
+            // "the URL named no tier at all", and both behaviours were pinned by tests that never
+            // noticed they contradicted each other. int? makes the two cases distinct by type.
+            Assert.IsNull(SessionContext.FromQueryString("?patient_id=a&tier=abc").RequestedTier,
+                "an unparseable tier has no number to report, so RequestedTier must be null");
+            Assert.IsNull(SessionContext.FromQueryString("?patient_id=a").RequestedTier,
+                "no tier param at all means there is no requested tier to record");
+            Assert.AreEqual(0, SessionContext.FromQueryString("?patient_id=a&tier=0").RequestedTier,
+                "tier=0 is a number the clinician actually typed - it must survive as 0, not be " +
+                "flattened into the same value as 'no tier given'");
         }
 
         [Test]
