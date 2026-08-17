@@ -3,7 +3,8 @@
     "rootNamespace": "OneBack",
     "references": [
         "OneBack.Core",
-        "Unity.TextMeshPro"
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -1,0 +1,83 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace OneBack.Presentation
+{
+    /// <summary>
+    /// The one place scene objects are wired to code. Every other component takes what it
+    /// needs from here rather than searching the hierarchy by name.
+    ///
+    /// Every field here is a hard dependency of a later task: a null left in the saved scene
+    /// surfaces as a NullReferenceException mid-trial, in front of a patient, with nothing in
+    /// between to catch it. MainGameSceneTests walks these fields by REFLECTION rather than by a
+    /// hand-written list, so adding a field below automatically adds it to the guard - see
+    /// MainGameSceneTests.EveryScreenRefsFieldIsWiredInTheSavedScene.
+    /// </summary>
+    public sealed class ScreenRefs : MonoBehaviour
+    {
+        [Header("Screens")]
+        public GameObject BootScreen;
+        public GameObject InstructionsScreen;
+        public GameObject ReadyScreen;
+        public GameObject TrialScreen;
+        public GameObject SummaryScreen;
+        public GameObject ErrorScreen;
+
+        [Header("Trial screen")]
+        public Image CardImage;
+        public TMP_Text CounterText;
+        public TMP_Text ScoreText;
+        public TMP_Text PromptText;
+        public TMP_Text FeedbackText;
+        public TMP_Text FeedbackIcon;
+        public TMP_Text PracticeBadge;
+        public CanvasGroup ResponsePanel;
+        public Button YesButton;
+        public Button NoButton;
+
+        [Header("Instructions / Ready")]
+        public TMP_Text InstructionsTitleText;
+        public TMP_Text InstructionsBodyText;
+
+        /// <summary>
+        /// The worked example spec 8.4 asks for: "the rule, shown with real card sprites".
+        ///
+        /// Deliberately an array of empty Images, not named cards. Spec section 10 records that
+        /// hardcoding card names is what broke the original prompt doc; the sprites are assigned
+        /// at runtime from CardCatalog, which reads the folder. Three slots is the smallest row
+        /// that can show both halves of the rule - a repeat and a non-repeat.
+        /// </summary>
+        public Image[] InstructionsExampleCards;
+
+        public TMP_Text ReadyTitleText;
+        public Button ReadyButton;
+
+        [Header("Summary / Error")]
+        public TMP_Text SummaryTitleText;
+        public TMP_Text SummaryDetailText;
+        public TMP_Text ErrorText;
+
+        [Header("Assets")]
+        public CardCatalog Catalog;
+
+        /// <summary>
+        /// Shows exactly one screen and hides the rest.
+        ///
+        /// The array is rebuilt on every call. That was measured against the real call sites
+        /// before being accepted: SessionController calls this once per PHASE (boot,
+        /// instructions, ready, trial-practice, trial-scored, summary, error) and never inside
+        /// the per-trial loop, so it runs about seven times in a session and never while a
+        /// reaction time is being measured. Caching the array would mean caching it before the
+        /// fields are assigned, which is how a screen silently stops being hidden.
+        /// </summary>
+        public void Show(GameObject screen)
+        {
+            foreach (var s in new[] { BootScreen, InstructionsScreen, ReadyScreen,
+                                      TrialScreen, SummaryScreen, ErrorScreen })
+            {
+                if (s != null) s.SetActive(s == screen);
+            }
+        }
+    }
+}
