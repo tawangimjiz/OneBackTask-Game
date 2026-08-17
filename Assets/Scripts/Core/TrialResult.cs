@@ -22,8 +22,27 @@ namespace OneBack.Core
         /// <summary>Streak value immediately after this trial was scored.</summary>
         public int ComboStreakAfter { get; set; }
 
-        /// <summary>When this trial's response window closed. Set by TrialRunner.</summary>
+        /// <summary>
+        /// When this trial BEGAN, in UTC. Stamped by TrialRunner at the top of Run(), before the
+        /// first card is shown - not when the response window closed, which on Tier 1 would be up
+        /// to 9.5 s later and would make the spacing of an audit trail a function of how fast the
+        /// patient answered. Default(DateTime) means "never recorded", which SessionPayload maps to
+        /// a null rather than to year 1.
+        /// </summary>
         public DateTime OccurredAt { get; set; }
+
+        /// <summary>
+        /// Presses that landed after this trial began but before its prompt opened - during the
+        /// reference, blank or probe phase. Set by TrialRunner; 0 when the patient waited.
+        ///
+        /// These are NOT responses and do not affect Outcome, Answer or ResponseTimeMs: the prompt
+        /// was not on screen, so nothing was being answered. They are recorded because discarding
+        /// them makes impulsivity invisible - an impulsive patient taps early, nothing happens, the
+        /// prompt opens, they tap again, and the trial then reports a clean normal reaction time.
+        /// Not yet emitted in telemetry; SessionPayload's contract is fixed by its own tests, so
+        /// adding a field there is a deliberate change, not a side effect of this one.
+        /// </summary>
+        public int PrePromptTapCount { get; set; }
 
         public TrialResult(TrialPlan plan, Answer answer, int responseTimeMs,
                            bool invalidated, int anticipationMs)
