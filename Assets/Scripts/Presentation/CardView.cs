@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,25 +16,63 @@ namespace OneBack.Presentation
     ///
     /// CurrentCardIndex is deliberately nullable rather than a -1 sentinel. -1 is a valid-looking
     /// int that arithmetic will happily consume; null cannot be mistaken for a deck position.
+    ///
+    /// THE PROPERTIES REPORT WHAT IS ON SCREEN, NOT WHAT WAS INTENDED. An earlier version assigned
+    /// CurrentCardIndex first and updated the Image afterwards, behind an "if the Image and the
+    /// catalogue are both there" guard - so with a null Image, ShowCard(3) reported "showing card
+    /// 3, not the back" while the patient was looking at the card back, or at nothing. That is not
+    /// a cosmetic difference: almost every test in TrialRunnerTests observes these two properties
+    /// rather than the Image, so a null ScreenRefs.CardImage would leave every phase test green
+    /// while the patient saw no cards at all. That is the exact shape of the Task 11 blocker, where
+    /// 216 passing tests coexisted with a scene that could not process a tap. So: the Image is
+    /// written first and the state after, Bind refuses a null Image or catalogue, and both
+    /// properties report "nothing" whenever this view is not bound to a live Image.
     /// </summary>
     public sealed class CardView : MonoBehaviour
     {
         private Image _image;
         private CardCatalog _catalog;
+        private int? _shownIndex;
 
-        /// <summary>The deck index currently displayed, or null while the back is showing.</summary>
-        public int? CurrentCardIndex { get; private set; }
+        /// <summary>True once this view has a live Image and catalogue to draw with.</summary>
+        private bool Bound => _image != null && _catalog != null;
 
-        /// <summary>True while the card back is showing, i.e. during any blank phase.</summary>
-        public bool IsShowingBack => CurrentCardIndex == null;
+        /// <summary>
+        /// The deck index currently displayed; null while the back is showing, and also null when
+        /// nothing is displayed at all because the view is not bound.
+        /// </summary>
+        public int? CurrentCardIndex => Bound ? _shownIndex : null;
+
+        /// <summary>
+        /// True while the card back is showing, i.e. during any blank phase.
+        ///
+        /// Deliberately NOT "CurrentCardIndex == null": an unbound view shows no card AND no back,
+        /// and reporting the back would be a claim about a screen this view is not drawing to.
+        /// </summary>
+        public bool IsShowingBack => Bound && !_shownIndex.HasValue;
 
         /// <summary>
         /// Wires the view to the scene's card Image and the loaded catalogue, and leaves the back
         /// showing. Binding into a face-up state would mean the first thing a patient sees depends
         /// on whatever the scene happened to be saved with.
+        ///
+        /// Both arguments are required. Accepting a null Image quietly is how a session runs its
+        /// full length, phase timings and all, with nothing on screen for the patient to remember.
         /// </summary>
         public void Bind(Image image, CardCatalog catalog)
         {
+            if (image == null)
+                throw new ArgumentNullException(
+                    nameof(image),
+                    "CardView.Bind(): the card Image is null. Every phase would still run to time " +
+                    "and every test that watches CurrentCardIndex would still pass, while the " +
+                    "patient saw no card at all.");
+
+            if (catalog == null)
+                throw new ArgumentNullException(
+                    nameof(catalog),
+                    "CardView.Bind(): the card catalogue is null, so there are no sprites to show.");
+
             _image = image;
             _catalog = catalog;
             ShowBack();
@@ -41,22 +80,36 @@ namespace OneBack.Presentation
 
         public void ShowCard(int index)
         {
-            CurrentCardIndex = index;
-            if (_image != null && _catalog != null)
-            {
-                _image.sprite = _catalog.GetCard(index);
-                _image.enabled = true;
-            }
+            RequireBound(nameof(ShowCard));
+
+            // GetCard throws for an index outside the deck. Resolving the sprite BEFORE touching
+            // any state means a bad index cannot leave CurrentCardIndex pointing at a card that was
+            // never displayed.
+            Sprite sprite = _catalog.GetCard(index);
+
+            _image.sprite = sprite;
+            _image.enabled = true;
+            _shownIndex = index;
         }
 
         public void ShowBack()
         {
-            CurrentCardIndex = null;
-            if (_image != null && _catalog != null)
-            {
-                _image.sprite = _catalog.CardBack;
-                _image.enabled = true;
-            }
+            RequireBound(nameof(ShowBack));
+
+            _image.sprite = _catalog.CardBack;
+            _image.enabled = true;
+            _shownIndex = null;
+        }
+
+        private void RequireBound(string caller)
+        {
+            if (Bound) return;
+
+            throw new InvalidOperationException(
+                $"CardView.{caller}() called with no live Image or catalogue (Image=" +
+                (_image == null ? "null" : "ok") + ", catalog=" +
+                (_catalog == null ? "null" : "ok") + "). Call Bind() first. Returning quietly here " +
+                "would leave the trial running its phases on time with nothing on screen.");
         }
     }
 }

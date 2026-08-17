@@ -34,6 +34,29 @@ namespace OneBack.Presentation
         public static string Wrong => "ไม่ถูกต้อง";
         public static string Timeout => "หมดเวลา";
 
+        /// <summary>
+        /// "This item is skipped." The trial was voided, not failed.
+        ///
+        /// A trial invalidated under spec 9.3 is one the tab lost visibility for - the patient never
+        /// saw the card. Telling them "ไม่ถูกต้อง" for it, which is what the default case used to
+        /// do, is telling an MCI patient they got something wrong that they were never shown. The
+        /// wording is the same sentence PracticeCoaching already used for Invalidated, so there is
+        /// one phrase for one concept and one thing for the native-speaker review to read.
+        /// </summary>
+        public static string Skipped => "ข้อนี้ข้ามไป";
+
+        /// <summary>
+        /// "Too fast." For spec 6.6's Anticipation: the answer arrived under 150 ms.
+        ///
+        /// It is deliberately NOT "ไม่ถูกต้อง". An anticipation is excluded from d-prime whether or
+        /// not the answer was right, so "incorrect" is a claim this code cannot make - about half of
+        /// them will have been correct. It is also deliberately not neutral-silent: the behaviour to
+        /// shape is "look at the card before answering", and that needs some signal. So this
+        /// reports what actually happened - the tap was too fast to be a decision - and judges
+        /// nothing about the answer.
+        /// </summary>
+        public static string TooFast => "เร็วเกินไป";
+
         public static string ScoreLabel => "คะแนน";
 
         public static string Counter(int current, int total) => $"ข้อ {current} / {total}";
@@ -72,7 +95,17 @@ namespace OneBack.Presentation
             "ไม่สามารถโหลดไพ่ได้\n" +
             "กรุณาติดต่อเจ้าหน้าที่";
 
-        /// <summary>Short feedback line shown after every trial.</summary>
+        /// <summary>
+        /// Short feedback line shown after every trial.
+        ///
+        /// Only Miss and FalseAlarm reach the "ไม่ถูกต้อง" case, and that is the point. Invalidated
+        /// and Anticipation both used to fall through to it: an Invalidated trial is one the patient
+        /// never saw (spec 9.3 excludes it for exactly that reason) and an Anticipation is excluded
+        /// from d-prime whichever way the answer went (spec 6.6). Calling either of them "incorrect"
+        /// tells an MCI patient they failed something they either were not shown or may well have
+        /// got right. Any TrialOutcome added later lands in the default case, so check this switch
+        /// before assuming the new one belongs there.
+        /// </summary>
         public static string FeedbackFor(TrialOutcome outcome)
         {
             switch (outcome)
@@ -82,6 +115,10 @@ namespace OneBack.Presentation
                     return Correct;
                 case TrialOutcome.Omission:
                     return Timeout;
+                case TrialOutcome.Anticipation:
+                    return TooFast;
+                case TrialOutcome.Invalidated:
+                    return Skipped;
                 default:
                     return Wrong;
             }
@@ -112,7 +149,7 @@ namespace OneBack.Presentation
                 case TrialOutcome.Anticipation:
                     return "ค่อยๆ ดูไพ่ก่อนตอบนะ";
                 case TrialOutcome.Invalidated:
-                    return "ข้อนี้ข้ามไป";
+                    return Skipped;
                 default:
                     return "ไพ่ก่อนหน้าคือใบที่ต่างออกไป\nลองดูใหม่อีกครั้ง";
             }
@@ -133,6 +170,11 @@ namespace OneBack.Presentation
         ///
         /// The choice of mark is on the native-speaker / clinical review list with the section
         /// 8.7 copy - a Thai reader may not read a square-root sign as "correct".
+        ///
+        /// Invalidated and Anticipation are NOT the wrong-mark, for the same reason FeedbackFor
+        /// does not call them incorrect. Both marks below were chosen from what Sarabun's cmap
+        /// actually contains - U+2013 EN DASH, U+2022 BULLET and U+25CB WHITE CIRCLE are all
+        /// absent, so a nicer-looking neutral mark would have been a missing-glyph box.
         /// </summary>
         public static string IconFor(TrialOutcome outcome)
         {
@@ -143,6 +185,10 @@ namespace OneBack.Presentation
                     return "√"; // SQUARE ROOT
                 case TrialOutcome.Omission:
                     return "…"; // HORIZONTAL ELLIPSIS
+                case TrialOutcome.Anticipation:
+                    return "!"; // EXCLAMATION MARK - attention, not a verdict on the answer
+                case TrialOutcome.Invalidated:
+                    return "-"; // HYPHEN-MINUS - the conventional "not applicable" mark
                 default:
                     return "×"; // MULTIPLICATION SIGN
             }

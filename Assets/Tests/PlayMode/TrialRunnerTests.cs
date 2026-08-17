@@ -115,6 +115,54 @@ namespace OneBack.Tests
         private static WaitForSecondsRealtime PastTheAnticipationThreshold() =>
             new WaitForSecondsRealtime(0.05f);
 
+        /// <summary>
+        /// Resumes an enumerator whose first MoveNext() has already been called by hand, honouring
+        /// the yield instruction it is currently sitting on. Used where a test has to find out
+        /// whether Run()'s synchronous prologue throws before deciding to let the coroutine run.
+        /// </summary>
+        private static IEnumerator DriveTheRestOf(IEnumerator alreadyStarted)
+        {
+            yield return alreadyStarted.Current;
+            while (alreadyStarted.MoveNext()) yield return alreadyStarted.Current;
+        }
+
+        /// <summary>
+        /// Presses from Update(), which is the only place a test can reproduce the press a patient
+        /// can physically make in the frame after the prompt paints.
+        ///
+        /// EventSystem is a MonoBehaviour, so real input is dispatched during
+        /// ScriptRunBehaviourUpdate - BEFORE any coroutine resumed from "yield return null" in the
+        /// same frame. OpenPrompt() runs in the runner's frame-N continuation, i.e. after frame N's
+        /// input has already been dispatched, so frame N+1's Update is the earliest moment a press
+        /// can arrive - and it arrives before the runner's frame N+1 continuation, which is where
+        /// the RT clock starts. Pressing from a test coroutine cannot demonstrate that ordering
+        /// because it would depend on where the test's own continuation sits in the frame.
+        /// </summary>
+        private sealed class PressAsSoonAsThePromptHasPainted : MonoBehaviour
+        {
+            public TrialRunner Runner;
+            public PressOnsetTarget Target;
+
+            public int PressedOnFrame = -1;
+            public int PromptPaintedOnFrame = -1;
+            public bool RunnerWasAwaitingAtPress;
+            public bool PanelWasLiveAtPress;
+            public CanvasGroup Panel;
+
+            private void Update()
+            {
+                if (PressedOnFrame >= 0) return;
+                if (Runner == null || Runner.PromptOpenedFrameForTests < 0) return;
+
+                PromptPaintedOnFrame = Runner.PromptOpenedFrameForTests;
+                RunnerWasAwaitingAtPress = Runner.IsAwaitingResponse;
+                PanelWasLiveAtPress = Panel != null && Panel.blocksRaycasts;
+                PressedOnFrame = Time.frameCount;
+
+                Target.OnPointerDown(new PointerEventData(EventSystem.current));
+            }
+        }
+
         // ---------------------------------------------------------------- spec 6.1: the blank gap
 
         [UnityTest]
@@ -684,9 +732,23 @@ namespace OneBack.Tests
             while (second == null) yield return null;
 
             Assert.AreEqual(TrialOutcome.Invalidated, first.Outcome);
-            Assert.AreEqual(TrialOutcome.Hit, second.Outcome,
+
+            // Three assertions rather than one, in this order, because the single Outcome
+            // assertion this replaced named the wrong defect when it failed. Under an onClick
+            // mutation the press never arrived at all, the trial timed out into an Omission, and
+            // the message told the reader "the invalidation flag survived into the next trial" -
+            // sending them to look at a flag that was working correctly.
+            Assert.AreEqual(Answer.Yes, second.Answer,
+                $"The second trial recorded {second.Answer}, so no response arrived at all and this " +
+                "test cannot say anything about invalidation leaking. Look at the response path " +
+                "first - the press-onset wiring, or the response window - not at the invalidation " +
+                "flag.");
+            Assert.IsFalse(second.Invalidated,
                 "The invalidation flag survived into the next trial, voiding a trial the patient " +
-                "did see.");
+                "did see. The flag has to be cleared in Run()'s prologue.");
+            Assert.AreEqual(TrialOutcome.Hit, second.Outcome,
+                "The second trial recorded a YES and was not invalidated, yet it is not a Hit, so " +
+                "something else about the classification is wrong.");
         }
 
         // ------------------------------------------------------------------- the prompt's surface
@@ -809,7 +871,438 @@ namespace OneBack.Tests
                 "first trial of the first session.");
         }
 
+        // --------------------------------------- F1: one trial at a time, or one press becomes two
+
+        /// <summary>
+        /// Two concurrent Run() coroutines on one runner share _submitted and _rtClock, so a single
+        /// physical press is read by both and becomes TWO TrialResults with identical reaction
+        /// times - a Hit on one plan and a False Alarm on the other. Both count toward the valid
+        /// pool, so both feed d-prime, from one finger movement. That is fabricated clinical data.
+        ///
+        /// The second Run() must therefore refuse. It has to THROW rather than return quietly: a
+        /// silent no-op would leave SessionController believing a trial ran. Task 13 is where this
+        /// gets triggered - a resume path, a retry, a double-advance - so the guard has to exist
+        /// before that code is written.
+        ///
+        /// The test lets the defect express itself if the guard is absent: it drives the second
+        /// coroutine to completion and counts the results one press produced.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ASecondConcurrentRunIsRefusedRatherThanTurningOnePressIntoTwoResults()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.1f;
+
+            var results = new List<TrialResult>();
+
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => results.Add(r)));
+
+            // Run()'s guards live in its synchronous prologue, so MoveNext() is what runs them.
+            IEnumerator second = _runner.Run(Plan(false), r => results.Add(r));
+            System.InvalidOperationException refused = null;
+            try
+            {
+                second.MoveNext();
+            }
+            catch (System.InvalidOperationException e)
+            {
+                refused = e;
+            }
+
+            if (refused == null) _runner.StartCoroutine(DriveTheRestOf(second));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return PastTheAnticipationThreshold();
+
+            PressDown(_refs.YesPress);   // ONE press by the patient
+
+            while (results.Count == 0) yield return null;
+            yield return new WaitForSecondsRealtime(1f);   // time for a second trial to land too
+
+            Assert.AreEqual(1, results.Count,
+                $"One press produced {results.Count} TrialResults: " +
+                string.Join(", ", results.ConvertAll(r => $"{r.Answer}/{r.Outcome}/rt={r.ResponseTimeMs}")) +
+                ". Two concurrent Run() calls share this runner's _submitted and _rtClock, so one " +
+                "finger movement is recorded as two responses - and both of them count toward " +
+                "d-prime. Run() must refuse to start while a trial is in flight.");
+
+            Assert.IsNotNull(refused,
+                "The second Run() did not throw. Returning quietly is not good enough: " +
+                "SessionController would go on believing that trial ran and would wait for a result " +
+                "that never arrives.");
+            Assert.That(refused.Message, Does.Contain("in flight"));
+
+            Assert.AreEqual(TrialOutcome.Hit, results[0].Outcome,
+                "The refused second Run() disturbed the trial that was legitimately running.");
+        }
+
+        [UnityTest]
+        public IEnumerator TheRunnerAcceptsAnotherTrialOnceTheFirstHasHandedBack()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.05f;
+
+            TrialResult first = null;
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => first = r));
+            while (first == null) yield return null;
+
+            Assert.IsFalse(_runner.IsTrialInFlight,
+                "The runner still reports a trial in flight after handing its result back, so " +
+                "every following Run() would be refused. The in-flight guard must not brick the " +
+                "runner it protects.");
+
+            TrialResult second = null;
+            _runner.StartCoroutine(_runner.Run(Plan(false), r => second = r));
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return PastTheAnticipationThreshold();
+            PressDown(_refs.NoPress);
+            while (second == null) yield return null;
+
+            Assert.AreEqual(TrialOutcome.CorrectRejection, second.Outcome);
+        }
+
+        // ------------------------------- F2: the reported RT IS the elapsed captured at the press
+
+        /// <summary>
+        /// Reading the clock where the polling loop notices the flag instead of at the press adds
+        /// up to one frame of polling latency to every reaction time in the session. That is ~0.4 ms
+        /// under -batchmode and ~16.7 ms at 60 Hz in a browser, which is exactly why this guard is
+        /// STRUCTURAL and carries no tolerance: the effect is 40x too small to be seen headless, so
+        /// no assertion about the SIZE of a reaction time made in this environment could ever catch
+        /// the regression. A reviewer reverted the read to the loop's own clock read and all 28
+        /// tests in this file stayed green.
+        ///
+        /// What is asserted instead is provenance: the number divided to produce
+        /// TrialResult.ResponseTimeMs must be the same number SubmitAnswer captured at the press,
+        /// exactly, and the reported integer must be that number scaled - computed here with the
+        /// runner's own scale so the arithmetic cannot drift. A fresh clock read taken after the
+        /// loop is a different double, on any platform, at any frame rate.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheReportedReactionTimeIsTheElapsedCapturedAtThePressNotAFreshClockRead()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.1f;
+
+            TrialResult result = null;
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return PastTheAnticipationThreshold();
+
+            PressDown(_refs.YesPress);
+
+            // Read in the press's own frame: nothing else writes this field until the next Run().
+            double elapsedAtPress = _runner.SubmittedElapsedMsForTests;
+            Assert.Greater(elapsedAtPress, 0d,
+                "SubmitAnswer recorded no elapsed time for the press, so the rest of this test " +
+                "cannot say anything about where the reaction time came from.");
+
+            while (result == null) yield return null;
+
+            Assert.That(_runner.ElapsedUsedForTheResultMsForTests, Is.EqualTo(elapsedAtPress),
+                $"The value divided to produce ResponseTimeMs was " +
+                $"{_runner.ElapsedUsedForTheResultMsForTests} ms, but the press was captured at " +
+                $"{elapsedAtPress} ms. Those must be the SAME reading. A fresh " +
+                "_rtClock.Elapsed read taken where the polling loop exits adds up to a frame of " +
+                "polling latency to every reaction time in the session - ~0.4 ms here, ~16.7 ms in " +
+                "a 60 Hz browser, which is where patients are actually measured. Spec 6.5.");
+
+            Assert.AreEqual(
+                (int)System.Math.Round(elapsedAtPress / _runner.TimeScaleForTests),
+                result.ResponseTimeMs,
+                $"ResponseTimeMs is {result.ResponseTimeMs} ms; the elapsed captured at the press, " +
+                $"scaled, is {(int)System.Math.Round(elapsedAtPress / _runner.TimeScaleForTests)} ms. " +
+                "The reaction time that reaches TrialResult must be the one measured at the press.");
+        }
+
+        // ------------------------- F3: no press onto a live panel is reclassified as no response
+
+        /// <summary>
+        /// The one-frame dead zone. OpenPrompt() makes the response panel raycast-live in frame N,
+        /// but the RT clock - and the old IsAwaitingResponse gate - only opened in frame N+1. Real
+        /// input is dispatched from EventSystem.Update, before coroutine continuations, so frame N+1
+        /// is the earliest frame a press can arrive and the gate was still shut when it did.
+        ///
+        /// Three things followed, in order of how much they matter. Spec 6.6 was violated: a press
+        /// that fast is an Anticipation, but instead it was not a response at all - the window
+        /// stayed open, the patient answered again, and the trial reported the SECOND tap as a clean
+        /// reaction time, which is impulsivity made invisible. The patient was also told their tap
+        /// landed when it did not, because the Button gives its pressed-colour tint for a press the
+        /// runner refuses. And the minimum recordable RT was one frame, so the Anticipation bucket
+        /// could not capture the fastest presses at all.
+        ///
+        /// ROUTE TAKEN: the gate is _pressWindow, which opens in the same synchronous block that
+        /// makes the panel raycast-live, so there is no frame in which one is true and the other is
+        /// not. A press that beats the clock is recorded as elapsed 0, which Classify buckets as an
+        /// Anticipation because 0 &lt; 150. The alternative - making the panel live only when the
+        /// clock starts - would have moved the dead zone rather than closed it: the prompt would then
+        /// paint a frame before it could be answered, and the patient would be looking at a live-
+        /// looking prompt that ignores them.
+        ///
+        /// Presses made BEFORE the prompt paints are a different population and their behaviour is
+        /// unchanged - see AnswersAreIgnoredBeforeThePromptOpens and
+        /// TapsBeforeThePromptAreCountedOnTheResultRatherThanDiscarded.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator APressInTheFrameAfterThePromptPaintsIsAResponseNotANonResponse()
+        {
+            BindTier(1);   // Tier 1: the prompt is 4800 scaled ms in, so Update has time to arm
+            _runner.TimeScaleForTests = 0.1f;
+
+            var presserGo = new GameObject("PressesFromUpdate");
+            var presser = presserGo.AddComponent<PressAsSoonAsThePromptHasPainted>();
+            presser.Runner = _runner;
+            presser.Target = _refs.YesPress;
+            presser.Panel = _refs.ResponsePanel;
+
+            try
+            {
+                TrialResult result = null;
+                _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r));
+
+                while (result == null) yield return null;
+
+                Assert.GreaterOrEqual(presser.PressedOnFrame, 0, "the presser never fired.");
+                Assert.AreEqual(presser.PromptPaintedOnFrame + 1, presser.PressedOnFrame,
+                    "the press did not land in the frame after the prompt painted, so this test is " +
+                    "not exercising the dead zone it exists for.");
+                Assert.IsTrue(presser.PanelWasLiveAtPress,
+                    "the response panel was not raycast-live at the press, so the patient could not " +
+                    "have hit it and this test is not exercising the dead zone.");
+                Assert.IsFalse(presser.RunnerWasAwaitingAtPress,
+                    "the RT clock had already started at the press, so this test is not exercising " +
+                    "the dead zone - it must press before the runner's frame N+1 continuation.");
+
+                Assert.AreEqual(Answer.Yes, result.Answer,
+                    $"A press on the live YES panel one frame after the prompt painted was recorded " +
+                    $"as {result.Answer}/{result.Outcome}, i.e. as no response at all. The panel was " +
+                    "raycast-live and the Button gave its pressed tint, so the patient was told the " +
+                    "tap landed. The response window then stays open, the patient taps again, and " +
+                    "the trial reports the SECOND tap as a clean reaction time - which is the " +
+                    "impulsivity spec 6.6's Anticipation bucket exists to catch, made invisible.");
+
+                Assert.AreEqual(TrialOutcome.Anticipation, result.Outcome,
+                    $"rt={result.ResponseTimeMs}. A press one frame after the prompt paints is far " +
+                    "under the 150 ms threshold, so spec 6.6 puts it in the Anticipation bucket and " +
+                    "out of the valid pool - not in Hit, and not in Omission.");
+
+                Assert.IsFalse(result.CountsTowardValidPool);
+                Assert.AreEqual(0, result.ResponseTimeMs,
+                    "A press that beat the clock's first frame must report 0, not the previous " +
+                    "trial's leftover Stopwatch reading.");
+                Assert.AreEqual(0, result.PrePromptTapCount,
+                    "The press landed AFTER the prompt painted, so it is the response, not a " +
+                    "pre-prompt tap. Counting it as one would be the old bug wearing a new label.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(presserGo);
+            }
+        }
+
+        // ------------------- F4: an abandoned Run() must not leave the response window armed
+
+        /// <summary>
+        /// A StopCoroutine on tab-close, or any exception thrown mid-coroutine, used to leave
+        /// IsAwaitingResponse true, the response panel raycast-live and the RT clock running
+        /// indefinitely, with no result ever built and onComplete never fired. Run()'s try/finally
+        /// is what closes the window and stops the clock on every exit path.
+        ///
+        /// This matters more now than it did before: the in-flight guard refuses a second Run(), so
+        /// a trial that never clears _trialInFlight would brick the runner for the rest of the
+        /// session.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AbandoningATrialClosesTheResponseWindowInsteadOfLeavingItArmed()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.1f;
+
+            TrialResult dropped = null;
+            IEnumerator running = _runner.Run(Plan(true), r => dropped = r);
+            _runner.StartCoroutine(running);
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+
+            _runner.StopCoroutine(running);
+
+            // Up to two frames, not one, and the reason is worth knowing rather than tuning away.
+            // Run()'s try/finally does NOT close the window here: Unity's StopCoroutine stops
+            // iterating the enumerator without disposing it, so the finally block never runs. What
+            // closes it is the Update() watchdog, which needs the polling loop's heartbeat to go two
+            // frames stale before it can distinguish "abandoned" from "healthy and one frame behind".
+            // A caller that knows it is abandoning a trial should call AbortTrial() instead and pay
+            // no latency at all - see TheExplicitAbortClosesTheWindowWithoutWaitingForTheWatchdog.
+            for (int i = 0; i < 4 && _runner.IsAwaitingResponse; i++) yield return null;
+
+            Assert.IsFalse(_runner.IsAwaitingResponse,
+                "The response window is still open on a trial that was abandoned mid-flight. " +
+                "try/finally cannot close it - StopCoroutine does not dispose the iterator - so the " +
+                "Update() watchdog is what has to, and it is not firing.");
+            Assert.IsFalse(_refs.ResponsePanel.blocksRaycasts,
+                "The response panel is still raycast-live after the trial was abandoned, so a tap " +
+                "anywhere in it still hits a Button and still tints.");
+            Assert.IsFalse(_refs.ResponsePanel.interactable);
+            Assert.IsFalse(_runner.IsTrialInFlight,
+                "The runner still believes a trial is in flight, so the in-flight guard will refuse " +
+                "every following Run() and the session cannot continue.");
+            Assert.IsNull(dropped, "An abandoned trial must not hand back a result.");
+
+            // ... and the runner is usable for the next trial, with no state carried over.
+            TrialResult next = null;
+            _runner.StartCoroutine(_runner.Run(Plan(false), r => next = r));
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return PastTheAnticipationThreshold();
+            PressDown(_refs.NoPress);
+            while (next == null) yield return null;
+
+            Assert.AreEqual(TrialOutcome.CorrectRejection, next.Outcome);
+            Assert.AreEqual(0, next.PrePromptTapCount,
+                "State from the abandoned trial leaked into the next one.");
+        }
+
+        /// <summary>
+        /// The watchdog costs up to two frames, during which the response panel is still raycast-live
+        /// and a patient's tap still tints a Button that will not record it. AbortTrial() is the path
+        /// for a caller that KNOWS it is abandoning the trial - Task 13's visibility handling - and it
+        /// has to close the window in the same frame, with no watchdog latency at all.
+        ///
+        /// Asserted with no intervening yield precisely so it fails if AbortTrial ever starts
+        /// deferring the work to Update().
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheExplicitAbortClosesTheWindowWithoutWaitingForTheWatchdog()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.1f;
+
+            TrialResult dropped = null;
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => dropped = r));
+            while (!_runner.IsAwaitingResponse) yield return null;
+
+            _runner.AbortTrial();
+
+            Assert.IsFalse(_runner.IsAwaitingResponse,
+                "AbortTrial() did not close the response window in the calling frame.");
+            Assert.IsFalse(_refs.ResponsePanel.blocksRaycasts,
+                "AbortTrial() left the response panel raycast-live, so a tap still hits a Button.");
+            Assert.IsFalse(_runner.IsTrialInFlight,
+                "AbortTrial() left the in-flight flag set, which bricks every following Run().");
+            Assert.IsNull(dropped,
+                "AbortTrial() handed back a result. An abandoned trial must not enter the scored " +
+                "pool - the patient did not complete it.");
+
+            // Calling it with nothing running must be a no-op rather than a throw: a visibility
+            // handler cannot know whether a trial happens to be in flight when the tab blurs.
+            Assert.DoesNotThrow(() => _runner.AbortTrial());
+        }
+
         // ---------------------------------------------------------------------------- misuse
+
+        // ------------------ F5/F6: a Bind that cannot show a card, or cannot receive an answer
+
+        /// <summary>
+        /// A null press seam is silent and fatal to the measurement: Bind used to succeed, NO would
+        /// work, and YES would simply be unreachable - so every target trial in the session becomes
+        /// a Miss or an Omission, the hit rate collapses and d-prime is destroyed, with no exception,
+        /// no log line and a green suite. Run() already throws loudly for a missing config.
+        /// </summary>
+        [Test]
+        public void BindRefusesAScreenRefsThatLeavesAnAnswerUnreachable()
+        {
+            Object.DestroyImmediate(_refs.YesPress);
+
+            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(2),
+                "Bind() accepted a ScreenRefs with no YES press seam. The patient could then never " +
+                "answer YES: every target trial would become a Miss or an Omission and d-prime " +
+                "would be measuring the wiring rather than the patient - silently.");
+            Assert.That(e.Message, Does.Contain("YesPress"));
+        }
+
+        [Test]
+        public void BindRefusesAScreenRefsWithNoCardToShow()
+        {
+            _refs.CardImage = null;
+
+            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(2),
+                "Bind() accepted a ScreenRefs with no card Image. Every phase would run to time " +
+                "with nothing on screen and the patient would be answering about a card they were " +
+                "never shown.");
+            Assert.That(e.Message, Does.Contain("CardImage"));
+        }
+
+        [Test]
+        public void BindRefusesNullArguments()
+        {
+            Assert.Throws<System.ArgumentNullException>(
+                () => _runner.Bind(null, TierConfig.ForTier(2), _cardView));
+            Assert.Throws<System.ArgumentNullException>(
+                () => _runner.Bind(_refs, null, _cardView));
+            Assert.Throws<System.ArgumentNullException>(
+                () => _runner.Bind(_refs, TierConfig.ForTier(2), null));
+        }
+
+        /// <summary>
+        /// CardView's observable state must describe the screen, not the intent.
+        ///
+        /// It used to assign CurrentCardIndex before the "if the Image and catalogue are both there"
+        /// guard, so ShowCard(3) reported "showing card 3, not the back" while the Image was still
+        /// displaying card_back - or nothing. 27 of the 28 tests in this file observe those two
+        /// properties rather than the Image itself, so a null ScreenRefs.CardImage would have left
+        /// every phase test green while the patient saw no cards at all. That is the shape of the
+        /// Task 11 blocker, where 216 passing tests coexisted with a scene that could not process a
+        /// tap.
+        /// </summary>
+        [Test]
+        public void CardViewNeverClaimsToShowSomethingTheImageIsNotShowing()
+        {
+            _cardView.ShowCard(3);
+            Assert.AreEqual(3, _cardView.CurrentCardIndex);
+            Assert.IsFalse(_cardView.IsShowingBack);
+            Assert.AreSame(_catalog.GetCard(3), _refs.CardImage.sprite,
+                "CurrentCardIndex says card 3 but the Image is showing something else.");
+
+            // A bad index throws inside GetCard. The observable state must not have moved.
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => _cardView.ShowCard(999));
+            Assert.AreEqual(3, _cardView.CurrentCardIndex,
+                "A ShowCard() that threw still moved CurrentCardIndex, so the property now points " +
+                "at a card that was never displayed.");
+            Assert.AreSame(_catalog.GetCard(3), _refs.CardImage.sprite);
+
+            // The Image going away must not leave the properties describing a screen that is gone.
+            Object.DestroyImmediate(_refs.CardImage);
+            Assert.IsNull(_cardView.CurrentCardIndex,
+                "The card Image is destroyed and CurrentCardIndex still names a card.");
+            Assert.IsFalse(_cardView.IsShowingBack,
+                "The card Image is destroyed, so nothing is on screen - not even the back.");
+        }
+
+        [Test]
+        public void CardViewRefusesToBindWithoutAnImageOrACatalogue()
+        {
+            var go = new GameObject("UnboundCardView");
+            try
+            {
+                var view = go.AddComponent<CardView>();
+
+                Assert.Throws<System.ArgumentNullException>(() => view.Bind(null, _catalog),
+                    "CardView.Bind() accepted a null Image. Every phase then runs to time with " +
+                    "nothing on screen while the observable state reports cards.");
+                Assert.Throws<System.ArgumentNullException>(() => view.Bind(_refs.CardImage, null));
+
+                Assert.IsNull(view.CurrentCardIndex);
+                Assert.IsFalse(view.IsShowingBack,
+                    "An unbound CardView reports that it is showing the card back. It is showing " +
+                    "nothing at all - there is no Image.");
+                Assert.Throws<System.InvalidOperationException>(() => view.ShowCard(3));
+                Assert.Throws<System.InvalidOperationException>(() => view.ShowBack());
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
 
         [Test]
         public void RunBeforeBindFailsLoudlyRatherThanNullReferencingMidTrial()

@@ -48,6 +48,45 @@ namespace OneBack.Tests
             Assert.AreEqual(Strings.Wrong, Strings.FeedbackFor(TrialOutcome.Miss));
             Assert.AreEqual(Strings.Wrong, Strings.FeedbackFor(TrialOutcome.FalseAlarm));
             Assert.AreEqual(Strings.Timeout, Strings.FeedbackFor(TrialOutcome.Omission));
+            Assert.AreEqual(Strings.Skipped, Strings.FeedbackFor(TrialOutcome.Invalidated));
+            Assert.AreEqual(Strings.TooFast, Strings.FeedbackFor(TrialOutcome.Anticipation));
+        }
+
+        /// <summary>
+        /// "ไม่ถูกต้อง" is a verdict on the patient's answer, and for two outcomes there is no answer
+        /// to pass a verdict on.
+        ///
+        /// An Invalidated trial is one the tab lost visibility for - spec 9.3 excludes it precisely
+        /// because the patient never saw the card - so 1200 ms of "incorrect x" tells an MCI patient
+        /// they failed something they were never shown. An Anticipation is excluded from d-prime
+        /// whether or not the answer was right (spec 6.6), so roughly half of them were correct and
+        /// "incorrect" is simply false. Both used to reach FeedbackFor's and IconFor's default case.
+        ///
+        /// This is written against Wrong and the cross rather than against the new copy, so it stays
+        /// true when the native-speaker review rewords the neutral strings - and it fails the moment
+        /// either outcome falls back into the blaming branch again. The wording itself is pinned by
+        /// equality in UnreviewedCopyOutsideTheSpecTableIsPinnedPendingReview.
+        /// </summary>
+        [Test]
+        public void ATrialThePatientNeverSawOrAnsweredTooFastIsNotToldItWasWrong()
+        {
+            foreach (var outcome in new[] { TrialOutcome.Invalidated, TrialOutcome.Anticipation })
+            {
+                Assert.AreNotEqual(Strings.Wrong, Strings.FeedbackFor(outcome),
+                    $"FeedbackFor({outcome}) is \"{Strings.Wrong}\". An invalidated trial is one the " +
+                    "patient never saw (spec 9.3) and an anticipation may well have been answered " +
+                    "correctly (spec 6.6) - neither is the patient getting something wrong, and this " +
+                    "string is shown to a person with MCI for 1200 ms.");
+
+                Assert.AreNotEqual(Strings.IconFor(TrialOutcome.Miss), Strings.IconFor(outcome),
+                    $"IconFor({outcome}) is the wrong-mark. Spec 8.8 pairs the icon with the text " +
+                    "precisely so the icon carries the same meaning; a cross beside neutral wording " +
+                    "just restores the accusation.");
+
+                Assert.IsNotEmpty(Strings.FeedbackFor(outcome),
+                    $"FeedbackFor({outcome}) is empty. Silence is not the fix: the patient needs to " +
+                    "know the trial ended and why it was not their failure.");
+            }
         }
 
         [Test]
@@ -194,6 +233,12 @@ namespace OneBack.Tests
 
             // The label itself is spec 8.7; the "label space number" layout is invented.
             Assert.AreEqual("คะแนน 85", Strings.SummaryScore(85));
+
+            // Fix round 1: neutral feedback for the two outcomes that are not the patient's failure.
+            // Skipped repeats the sentence PracticeCoaching already used for Invalidated, so it is
+            // pinned in two places on purpose - one phrase, one concept, one thing to review.
+            Assert.AreEqual("ข้อนี้ข้ามไป", Strings.Skipped);
+            Assert.AreEqual("เร็วเกินไป", Strings.TooFast);
         }
 
         /// <summary>
@@ -226,6 +271,16 @@ namespace OneBack.Tests
             Assert.AreEqual("\u0E40\u0E23\u0E34\u0E48\u0E21", Strings.ReadyButton);
             Assert.AreEqual("\u0E41\u0E1A\u0E1A\u0E1D\u0E36\u0E01\u0E2B\u0E31\u0E14", Strings.PracticeBadge);
             Assert.AreEqual("\u0E2A\u0E23\u0E38\u0E1B\u0E1C\u0E25", Strings.SummaryTitle);
+
+            // Fix round 1's neutral feedback copy. Pinned here as well as by the readable equality
+            // test, because identically-mangled literals compare equal and these two are the newest
+            // Thai in the file.
+            Assert.AreEqual(
+                "\u0E02\u0E49\u0E2D\u0E19\u0E35\u0E49\u0E02\u0E49\u0E32\u0E21\u0E44\u0E1B",
+                Strings.Skipped);
+            Assert.AreEqual(
+                "\u0E40\u0E23\u0E47\u0E27\u0E40\u0E01\u0E34\u0E19\u0E44\u0E1B",
+                Strings.TooFast);
         }
 
         /// <summary>
@@ -244,6 +299,12 @@ namespace OneBack.Tests
             Assert.AreEqual("\u2026", Strings.IconFor(TrialOutcome.Omission));
             Assert.AreEqual("\u00D7", Strings.IconFor(TrialOutcome.Miss));
             Assert.AreEqual("\u00D7", Strings.IconFor(TrialOutcome.FalseAlarm));
+
+            // Fix round 1. Both of these were the cross until now. The candidates that would have
+            // read better - U+2013 EN DASH, U+2022 BULLET, U+25CB WHITE CIRCLE - are absent from
+            // Sarabun's cmap, so these two ASCII marks are what the shipped font can actually draw.
+            Assert.AreEqual("!", Strings.IconFor(TrialOutcome.Anticipation));
+            Assert.AreEqual("-", Strings.IconFor(TrialOutcome.Invalidated));
 
             foreach (TrialOutcome outcome in Enum.GetValues(typeof(TrialOutcome)))
                 Assert.IsNotEmpty(Strings.IconFor(outcome), $"no icon for {outcome}");
@@ -417,10 +478,12 @@ namespace OneBack.Tests
                 "String ReadyButton",
                 "String ReadyTitle",
                 "String ScoreLabel",
+                "String Skipped",
                 "String SummaryCorrect(Int32, Int32)",
                 "String SummaryScore(Int32)",
                 "String SummaryTitle",
                 "String Timeout",
+                "String TooFast",
                 "String Wrong",
                 "String Yes",
             };
