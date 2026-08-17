@@ -4,6 +4,7 @@
     "references": [
         "OneBack.Runtime",
         "UnityEngine.UI",
+        "Unity.InputSystem",
         "Unity.TextMeshPro",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

@@ -518,25 +518,42 @@ namespace OneBack.Tests
         /// <summary>
         /// How wide a line of sentence copy may be, in em.
         ///
-        /// implementation-plan.md Task 11 builds two labels that hold sentences, both 1100 px
-        /// wide. A TMP font size is in the same units as the rect, so the usable width is:
+        /// Task 11 builds two labels that hold sentences. A TMP font size is in the same units as
+        /// the rect, so the usable width is the rect width divided by the point size.
         ///
-        ///     Prompt        1100 px / 44 pt = 25.00 em
-        ///     FeedbackText  1100 px / 46 pt = 23.91 em   &lt;- the tighter of the two
+        /// The budget is the SMALLER of the two, not the larger. A budget taken from the widest
+        /// label would pass a line that then overflows the narrower one - and FeedbackText is where
+        /// the practice coaching lands (implementation-plan.md:5853 assigns Strings.PracticeCoaching
+        /// to it), which is the longest copy in the file.
         ///
-        /// The budget is the SMALLER number, not the larger. A budget taken from the widest
-        /// label would pass a 24.5 em line that then overflows FeedbackText - and FeedbackText is
-        /// where the practice coaching lands (implementation-plan.md:5853 assigns
-        /// Strings.PracticeCoaching to it), which is the longest copy in the file. Nothing in
-        /// Strings is close to either number today: the widest line is SummaryCorrect at its
-        /// ten-digit extreme, 17.77 em. The tighter budget therefore costs nothing and is the one
-        /// that is actually true.
+        /// FIX ROUND 1 - the widths moved, and this number had to move with them. It was 23.91 em,
+        /// from "FeedbackText 1100 px / 46 pt". Task 11 originally gave every label a FIXED
+        /// sizeDelta, and 1100 units does not fit the 1095-unit-wide canvas of the 16:10 portrait
+        /// row of its own device table - the label was 3 units off-screen each side. Labels are now
+        /// bands of the canvas width (LayoutMath.WideLabelWidth = canvasWidth - 2 * 50), so the
+        /// budget has to be computed at the NARROWEST canvas the layout supports, not at the
+        /// reference one:
         ///
-        /// This is one budget for all of Strings, which is a simplification: FeedbackIcon is
-        /// 200 px at 96 pt = 2.08 em and holds a single glyph. Per-label fit belongs to Task 11,
-        /// which is the code that knows which string goes in which rect.
+        ///     narrowest canvas in the device table          1095 units wide
+        ///     WideLabelWidth(1095) = 1095 - 2 * 50        =  995 units
+        ///     Prompt         995 / 44 pt = 22.61 em
+        ///     FeedbackText   995 / 46 pt = 21.63 em   &lt;- the tighter of the two, so the budget
+        ///
+        /// A budget derived from the REFERENCE resolution would be the same mistake in a different
+        /// direction: it would pass lines that overflow on the narrowest device anyone plays on.
+        /// Nothing in Strings is close to 21.63 today - the widest line is SummaryCorrect at its
+        /// ten-digit extreme, 17.77 em - so the tighter budget costs nothing and is the one that is
+        /// actually true.
+        ///
+        /// This is still ONE budget for all of Strings, which is a simplification, and the fix-round
+        /// review measured how big a simplification: the scene's tightest label is the YES/NO button
+        /// at 9.76 em and Counter/Score at 9.00 em, both under half of this number. Every string
+        /// fits the label that actually holds it today (tightest is PracticeCoaching's wrong-answer
+        /// line at 11.88 em), but that is measured, not asserted. A per-label guard needs the
+        /// string-to-label map, which lives in Task 12/15 code that does not exist yet - so it is
+        /// recorded here as a known gap rather than invented.
         /// </summary>
-        const float LabelBudgetEm = 23.91f;
+        const float LabelBudgetEm = 21.63f;
 
         /// <summary>
         /// No line of any string may be wider than the label that has to hold it.

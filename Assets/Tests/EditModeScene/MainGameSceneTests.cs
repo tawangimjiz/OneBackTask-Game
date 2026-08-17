@@ -8,6 +8,8 @@ using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -35,7 +37,7 @@ namespace OneBack.Presentation.EditorTests
         /// nothing if the class is gutted, and silently skips a field whose type it does not
         /// understand - both of which look like a passing suite.
         /// </summary>
-        private const int ExpectedScreenRefsFieldCount = 25;
+        private const int ExpectedScreenRefsFieldCount = 28;
 
         private Scene _scene;
         private ScreenRefs _refs;
@@ -67,8 +69,27 @@ namespace OneBack.Presentation.EditorTests
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
 
+        /// <summary>
+        /// Every field Unity SERIALISES into the scene, which is not the same set as every PUBLIC
+        /// field.
+        ///
+        /// Fix round 1: this was `BindingFlags.Public | Instance`. A `[SerializeField] private`
+        /// field serialises into the scene exactly like a public one, and was invisible to BOTH
+        /// guards here - neither the count nor the walk would have noticed one being added and left
+        /// null. The reflection walk was chosen over a hand-written list precisely because a
+        /// hand-written list decays silently; a walk with the wrong BindingFlags decays the same
+        /// way, just less visibly.
+        ///
+        /// `[NonSerialized]` public fields are excluded for the same reason, from the other side:
+        /// they are not in the scene, so the scene cannot be asked to wire them.
+        /// </summary>
         private static FieldInfo[] ScreenRefsFields() =>
-            typeof(ScreenRefs).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            typeof(ScreenRefs)
+                .GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Where(f => f.IsPublic
+                            ? !Attribute.IsDefined(f, typeof(NonSerializedAttribute))
+                            : Attribute.IsDefined(f, typeof(SerializeField)))
+                .ToArray();
 
         // ---- wiring ----------------------------------------------------------
 
@@ -386,9 +407,14 @@ namespace OneBack.Presentation.EditorTests
         {
             var cards = _refs.InstructionsExampleCards;
 
-            Assert.That(cards.Length, Is.GreaterThanOrEqualTo(3),
-                "Spec 8.4 wants the rule shown with real card sprites. Fewer than three slots " +
-                "cannot show both halves of it - a repeat and a non-repeat.");
+            // Read from the constant the builder uses, not a literal 3: two copies of the same
+            // number in two files is the shape that lets the builder change and the guard agree
+            // with its own stale copy.
+            Assert.That(cards.Length,
+                Is.GreaterThanOrEqualTo(LayoutMath.InstructionsExampleCardCount),
+                "Spec 8.4 wants the rule shown with real card sprites. Fewer than " +
+                $"{LayoutMath.InstructionsExampleCardCount} slots cannot show both halves of it - " +
+                "a repeat and a non-repeat.");
 
             foreach (var card in cards)
             {
@@ -415,6 +441,52 @@ namespace OneBack.Presentation.EditorTests
             foreach (var card in cards)
                 Assert.That(card.rectTransform.sizeDelta.x, Is.EqualTo(expected.x).Within(0.01f),
                     $"{card.name} was baked at the wrong size.");
+        }
+
+        // ---- input: the scene has to be a RUNNING PROGRAM, not just a document ----
+
+        /// <summary>
+        /// The fix-round-1 blocker, as a standing guard.
+        ///
+        /// The scene shipped a StandaloneInputModule while ProjectSettings has
+        /// activeInputHandler: 1 (Input System package ONLY, legacy UnityEngine.Input disabled).
+        /// StandaloneInputModule reads the legacy Input class, so at runtime it threw every frame
+        /// and never activated: EventSystem.currentInputModule read back NULL. Every button in the
+        /// instrument was inert. No responses, and therefore no reaction times.
+        ///
+        /// 182 EditMode and 34 PlayMode tests were green while that was true, because every one of
+        /// them examined the scene as a DOCUMENT. This one is still a document check - see
+        /// MainGameSceneInputTests in the PlayMode suite for the assertion that actually caught it,
+        /// which loads the scene and reads currentInputModule. Both are kept: this one names the
+        /// cause in milliseconds, that one proves the effect.
+        /// </summary>
+        [Test]
+        public void TheEventSystemUsesAnInputModuleThisProjectsInputBackendCanDrive()
+        {
+            var eventSystems = _scene.GetRootGameObjects()
+                .SelectMany(go => go.GetComponentsInChildren<EventSystem>(true))
+                .ToArray();
+
+            Assert.That(eventSystems.Length, Is.EqualTo(1),
+                $"Expected exactly one EventSystem in {ScenePath}, found {eventSystems.Length}. " +
+                "Zero means nothing routes pointer events; more than one means they fight.");
+
+            var modules = eventSystems[0].GetComponents<BaseInputModule>();
+            Assert.That(modules.Length, Is.GreaterThan(0),
+                "The EventSystem has no BaseInputModule, so no pointer event can ever reach a " +
+                "button.");
+
+            foreach (var module in modules)
+                Assert.IsFalse(module is StandaloneInputModule,
+                    "The EventSystem carries a StandaloneInputModule, which reads the legacy " +
+                    "UnityEngine.Input class. ProjectSettings.activeInputHandler is 1 (Input " +
+                    "System package only), so this module throws InvalidOperationException every " +
+                    "frame and never activates - leaving currentInputModule null and every " +
+                    "button in the instrument inert. Use InputSystemUIInputModule.");
+
+            Assert.IsTrue(modules.Any(m => m is InputSystemUIInputModule),
+                "No InputSystemUIInputModule. With activeInputHandler: 1 that is the module that " +
+                "can actually drive this scene.");
         }
 
         // ---- build settings ---------------------------------------------------

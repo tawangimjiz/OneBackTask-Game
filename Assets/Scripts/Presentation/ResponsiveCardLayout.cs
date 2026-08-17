@@ -16,19 +16,26 @@ namespace OneBack.Presentation
     ///
     /// WHY THIS COMPONENT DOES NOT SIT ON THE CARD. It has to sit on a RectTransform that
     /// stretches with the canvas - a screen panel. The first version of this class lived on the
-    /// card itself and was wrong. UIBehaviour's comment says OnRectTransformDimensionsChange
-    /// fires when "this RectTransform OR PARENT RectTransform has changed dimensions"; measured,
-    /// it reaches a RectTransform only when THAT rect's own dimensions changed. A card is
-    /// anchored at a POINT (anchorMin == anchorMax), so its rect never depends on its parent's
-    /// and it is never told - neither hanging off the canvas root nor nested under a panel that
-    /// was itself told. Two tests in ResponsiveCardLayoutTests hold that down; the first version
-    /// of this class failed with "card stayed at 540 after the canvas became 1095x1753". ugui's
-    /// own AspectRatioFitter dodges the same trap by giving ITSELF stretch anchors before it
-    /// relies on the callback.
+    /// card itself and was wrong.
     ///
-    /// OnEnable covers the other half: five of the six screens are saved INACTIVE and receive no
-    /// callbacks at all while hidden, so a screen shown after a rotation would otherwise open at
-    /// a stale size.
+    /// UIBehaviour.cs:38-40 documents the opposite of what this project measured. Unity's own
+    /// comment reads: "This callback is called when the dimensions of an associated RectTransform
+    /// change. It is always called before Awake, OnEnable, or Start. The call is also made to all
+    /// child RectTransforms, REGARDLESS of whether their dimensions change (which depends on how
+    /// they are anchored)." Taken at face value that says a point-anchored card WOULD be told.
+    /// Measured on Unity 6000.5.7f1 with a counter on the child itself
+    /// (ResponsiveCardLayoutTests.WhatTheCallbackDoesAndDoesNotReach), it is not: resizing the
+    /// canvas root delivered the callback to the stretched panel and delivered ZERO calls to a
+    /// point-anchored child of that panel. The measurement is what this design follows; the doc
+    /// comment is recorded here so the next person does not have to rediscover the conflict, and
+    /// so an upgrade that changes it is caught by a test rather than by a patient.
+    ///
+    /// OnEnable is BELT-AND-BRACES, not load-bearing - also measured. Five of the six screens are
+    /// saved inactive, and an inactive screen's rule still receives the resize callback and still
+    /// applies it (an inactive GameObject's ResponsiveCardLayout was observed resizing its card
+    /// to 572.76 x 859.13 while hidden). OnEnable stays because "hidden objects keep getting
+    /// callbacks" is an implementation detail of this Unity version, and a screen that opens at a
+    /// stale size in front of a patient is not a defect worth being clever about.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RectTransform))]
@@ -40,6 +47,11 @@ namespace OneBack.Presentation
         [Tooltip("Fraction of the shorter canvas axis each card's WIDTH takes. Spec 8.2 = 0.45.")]
         [SerializeField] private float _shorterAxisFraction = LayoutMath.CardShorterAxisFraction;
 
+        [Tooltip("Also clamp the card to the trial screen's free vertical band (spec 8.2 " +
+                 "'never dominant'). On for the trial card, off for the instructions worked " +
+                 "example, which has no prompt or badge to collide with.")]
+        [SerializeField] private bool _capToTrialBand;
+
         public RectTransform[] Cards
         {
             get => _cards;
@@ -50,6 +62,17 @@ namespace OneBack.Presentation
         {
             get => _shorterAxisFraction;
             set { _shorterAxisFraction = value; Apply(); }
+        }
+
+        /// <summary>
+        /// True for the trial card. See LayoutMath.MaxCardHeight: in landscape, 45% of the
+        /// shorter axis is 67.5% of the screen HEIGHT, which swallows the practice badge and
+        /// overlaps the prompt.
+        /// </summary>
+        public bool CapToTrialBand
+        {
+            get => _capToTrialBand;
+            set { _capToTrialBand = value; Apply(); }
         }
 
         protected override void OnEnable()
@@ -73,10 +96,26 @@ namespace OneBack.Presentation
             var canvasSize = CanvasSize();
             if (canvasSize.x <= 0f || canvasSize.y <= 0f) return;
 
-            var size = LayoutMath.CardSize(canvasSize, _shorterAxisFraction);
+            var size = SizeFor(canvasSize);
 
             foreach (var card in _cards)
                 if (card != null) card.sizeDelta = size;
+        }
+
+        /// <summary>The size this rule would give a card on a canvas of the given size.</summary>
+        public Vector2 SizeFor(Vector2 canvasSize)
+        {
+            var size = LayoutMath.CardSize(canvasSize, _shorterAxisFraction);
+            if (!_capToTrialBand) return size;
+
+            // The serialised fraction stays load-bearing: the cap only ever makes the card
+            // SMALLER than the fraction asked for, it never overrides which fraction was asked.
+            // When the fraction already fits, return it unchanged rather than recomputing the
+            // width from the height - see LayoutMath.TrialCardSize for why that matters.
+            float cap = LayoutMath.MaxCardHeight(canvasSize);
+            if (size.y <= cap) return size;
+
+            return new Vector2(cap * LayoutMath.CardAspect, cap);
         }
 
         /// <summary>

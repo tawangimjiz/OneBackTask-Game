@@ -24,6 +24,14 @@ namespace OneBack.Presentation
         public GameObject SummaryScreen;
         public GameObject ErrorScreen;
 
+        [Header("Boot")]
+        /// <summary>
+        /// The boot screen's status line. Exposed so Task 15 can put a real message here; it
+        /// ships showing "..." because that literal carries no language, and every other
+        /// patient-visible character in this scene comes from Strings.
+        /// </summary>
+        public TMP_Text BootStatusText;
+
         [Header("Trial screen")]
         public Image CardImage;
         public TMP_Text CounterText;
@@ -35,6 +43,15 @@ namespace OneBack.Presentation
         public CanvasGroup ResponsePanel;
         public Button YesButton;
         public Button NoButton;
+
+        /// <summary>
+        /// Press-ONSET seams for the two response targets. Task 12 subscribes to these, not to
+        /// YesButton.onClick: onClick fires on pointer-UP, so it would fold the patient's press
+        /// duration into every reaction time and would record a finger that slid off the target
+        /// as an omission. See PressOnsetTarget for the full reasoning.
+        /// </summary>
+        public PressOnsetTarget YesPress;
+        public PressOnsetTarget NoPress;
 
         [Header("Instructions / Ready")]
         public TMP_Text InstructionsTitleText;

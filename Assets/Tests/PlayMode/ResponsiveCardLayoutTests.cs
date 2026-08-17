@@ -65,6 +65,88 @@ namespace OneBack.Tests
             return rule;
         }
 
+        /// <summary>Counts the resize callback wherever it is attached. Nothing else.</summary>
+        private sealed class ResizeCounter : MonoBehaviour
+        {
+            public int Calls;
+            private void OnRectTransformDimensionsChange() => Calls++;
+        }
+
+        /// <summary>
+        /// THE ARBITRATION between Unity's documentation and this project's measurement, because the
+        /// two disagree and the design depends on which is right.
+        ///
+        /// UIBehaviour.cs:38-40 says: "This callback is called when the dimensions of an associated
+        /// RectTransform change. It is always called before Awake, OnEnable, or Start. The call is
+        /// also made to all child RectTransforms, REGARDLESS of whether their dimensions change
+        /// (which depends on how they are anchored)." Read literally, a point-anchored card WOULD be
+        /// told, and ResponsiveCardLayout could have stayed on the card.
+        ///
+        /// The two negative tests below infer the answer from an OUTCOME (the card kept a stale
+        /// size), which is one step removed - a stale size could also mean the rule ran and computed
+        /// the same number. This test instead counts the callback on the objects themselves, so the
+        /// answer is direct: the stretched panel is told, the point-anchored child is not.
+        ///
+        /// If this ever goes red because the child starts receiving calls, Unity's documented
+        /// behaviour has arrived and the negative tests are expected to go red with it. That is not a
+        /// defect in this project - it is the doc and the engine finally agreeing - and the design
+        /// (rule on a stretching rect) is correct under EITHER behaviour. Read this comment before
+        /// deleting anything.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator WhatTheCallbackDoesAndDoesNotReach()
+        {
+            // NO ResponsiveCardLayout anywhere in this hierarchy, deliberately. The first version
+            // of this test used Build(), which puts a live rule on the panel - and that rule
+            // resizes the card, which changes the card's OWN rect, which is itself a reason for the
+            // card to get a dimensions-change callback. It duly counted 1 call and appeared to
+            // prove Unity's documentation right. The component under test was manufacturing the
+            // evidence. With no rule present, propagation is the only thing left that can deliver a
+            // call to the card.
+            _canvasGo = new GameObject("Canvas", typeof(Canvas));
+            _canvasGo.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            ((RectTransform)_canvasGo.transform).sizeDelta = new Vector2(1200f, 1600f);
+
+            var panelGo = new GameObject("Screen", typeof(RectTransform));
+            panelGo.transform.SetParent(_canvasGo.transform, false);
+            var panelRt = (RectTransform)panelGo.transform;
+            panelRt.anchorMin = Vector2.zero;
+            panelRt.anchorMax = Vector2.one;
+            panelRt.offsetMin = Vector2.zero;
+            panelRt.offsetMax = Vector2.zero;
+
+            var cardGo = new GameObject("CardImage", typeof(RectTransform));
+            cardGo.transform.SetParent(panelGo.transform, false);
+            var card = (RectTransform)cardGo.transform;
+            card.anchorMin = card.anchorMax = new Vector2(0.5f, LayoutMath.CardAnchorY);
+            card.sizeDelta = new Vector2(540f, 810f);
+
+            var panelProbe = panelGo.AddComponent<ResizeCounter>();
+            var cardProbe = cardGo.AddComponent<ResizeCounter>();
+
+            yield return null;
+
+            panelProbe.Calls = 0;
+            cardProbe.Calls = 0;
+
+            ((RectTransform)_canvasGo.transform).sizeDelta = new Vector2(1095f, 1753f);
+            yield return null;
+
+            Assert.That(panelProbe.Calls, Is.GreaterThan(0),
+                "The STRETCHED panel was not told the canvas resized. If this fails, the rule has " +
+                "nowhere reliable to live and ResponsiveCardLayout's whole approach is wrong.");
+
+            Assert.That(cardProbe.Calls, Is.EqualTo(0),
+                $"The POINT-ANCHORED card received {cardProbe.Calls} resize callback(s). Unity's " +
+                "own UIBehaviour comment says it should (\"the call is also made to all child " +
+                "RectTransforms, regardless of whether their dimensions change\"), and on " +
+                "6000.5.7f1 this project measured zero. If this assertion is now failing, the " +
+                "documented behaviour has arrived: the sizer could move back onto the card, and " +
+                "the two negative tests below are expected to be failing too. Do not 'fix' this " +
+                "by deleting it - update ResponsiveCardLayout's class comment, which cites this " +
+                "measurement by name.");
+        }
+
         [UnityTest]
         public IEnumerator TheCardTakesItsSizeFromTheCanvasWhenItsScreenIsShown()
         {
