@@ -249,8 +249,8 @@ All values are config-driven, not hardcoded.
 | Inter-trial gap | 500ms | 500ms |
 
 **Session totals:** Tier 2/3 ≈ 2 min · Tier 1 ≈ 2.5 min · plus onboarding ≈ 1 min. Tier 2/3 gains
-one Probe+blank beat per priming card at the top of each block (§6.2a) — Tier 2 +1 beat, Tier 3
-+2 beats; folded into the ≈ 2 min figure above, not called out as a separate phase.
+one Probe+InterTrialMs beat per priming card at the top of each block (§6.2a) — Tier 2 +1 beat,
+Tier 3 +2 beats; folded into the ≈ 2 min figure above, not called out as a separate phase.
 
 > Note: **Easy is the longest session**, because it presents twice as many cards.
 > The 1500ms reference display is the tuning knob if that proves too long for patients.
