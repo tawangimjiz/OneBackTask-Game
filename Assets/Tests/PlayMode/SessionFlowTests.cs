@@ -9,8 +9,10 @@ using OneBack.Presentation;
 using OneBack.Session;
 using OneBack.Telemetry;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace OneBack.Tests
 {
@@ -41,6 +43,13 @@ namespace OneBack.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            // BEFORE the load, because by the time an instance exists its Start has already been
+            // queued. The shipped scene now starts its own session (that is the whole of B1), and
+            // every test below needs to install a sink, a time scale and a query string first -
+            // none of which can be done to a session that is already running. The one test that
+            // proves the auto-start exists turns this back off and reloads.
+            SessionController.SuppressAutoStartForTests = true;
+
             // Loaded by name through the runtime SceneManager, not EditorSceneManager: referencing
             // UnityEditor here would force this whole assembly to be Editor-only and it could no
             // longer run as a PlayMode suite. BuildMainGameScene registers MainGame as build scene 0,
@@ -59,7 +68,32 @@ namespace OneBack.Tests
             _controller.QueryOverrideForTests = ValidQuery;
         }
 
+        [TearDown]
+        public void RestoreTheAutoStart()
+        {
+            // Left ARMED between fixtures, which is the production default. A stale suppression
+            // would silently disarm the thing B1 exists to guarantee.
+            SessionController.SuppressAutoStartForTests = false;
+        }
+
         // ---------------------------------------------------------------- helpers
+
+        /// <summary>
+        /// A real click, through the Button, not through the method it calls.
+        ///
+        /// ExecuteEvents.Execute reaches Button.OnPointerClick, which refuses the press unless the
+        /// button is ACTIVE and INTERACTABLE - so a button sitting on a hidden screen, or on a
+        /// screen this phase does not show, fails here rather than passing on a direct call.
+        /// </summary>
+        private static void Click(Button button)
+        {
+            Assert.IsTrue(button != null, "there is no button to click");
+            Assert.IsTrue(button.isActiveAndEnabled,
+                $"{button.name} is not active, so no pointer event can reach it");
+
+            ExecuteEvents.Execute(button.gameObject,
+                new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
+        }
 
         private static WaitForSecondsRealtime PastTheAnticipationThreshold() =>
             new WaitForSecondsRealtime(0.05f);
@@ -233,6 +267,113 @@ namespace OneBack.Tests
             Assert.AreEqual(Strings.ErrorMissingPatient, _refs.ErrorText.text);
         }
 
+        // ------------------------------------------------------- fix round 1 B1: the scene runs
+
+        /// <summary>
+        /// THE test this file did not have. Nothing in the project called BeginSession outside a
+        /// test: all 18 call sites were in this file, SessionController had no Start and no
+        /// OnEnable, and BuildMainGameScene created the component and stopped. The shipped build
+        /// drew the Boot screen and sat there forever - every screen in spec 8.4 unreachable, not
+        /// one trial run - while 126 PlayMode tests were green, because each of them called
+        /// BeginSession itself.
+        ///
+        /// So this one MUST NOT. It reloads the scene with the auto-start armed, touches nothing,
+        /// and waits. If SessionController.Start is deleted, this is what goes red.
+        ///
+        /// The session it starts uses WebBridge.EditorQueryOverride, which is a valid patient and
+        /// tier by design, so the boot gate passes and the flow stops at the instructions gate.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheShippedSceneStartsItsOwnSessionWithNobodyCallingBeginSession()
+        {
+            SessionController.SuppressAutoStartForTests = false;
+            yield return SceneManager.LoadSceneAsync("MainGame", LoadSceneMode.Single);
+
+            var controller = UnityEngine.Object.FindFirstObjectByType<SessionController>();
+            Assert.IsNotNull(controller, "MainGame.unity must contain a SessionController.");
+
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (controller.CurrentPhase == SessionController.Phase.Boot)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail(
+                        "The scene has been running for 20 s and is still on the Boot screen. " +
+                        "Nothing in it starts a session, so the instrument does not run: no " +
+                        "instructions, no practice, no trial, no telemetry. This test deliberately " +
+                        "does not call BeginSession - that is the whole point of it.");
+                yield return null;
+            }
+
+            Assert.AreEqual(SessionController.Phase.Instructions, controller.CurrentPhase,
+                "the scene started something, but not the flow spec 8.1 describes");
+        }
+
+        // ------------------------------------------- fix round 1 B2: the gates have producers
+
+        /// <summary>
+        /// Both gates, opened by the button the patient can actually press.
+        ///
+        /// The only thing that released a gate was a method called AdvanceFromGateForTests, with a
+        /// doc comment claiming it was wired to the ready button. It was not wired to anything:
+        /// BuildMainGameScene contained zero occurrences of onClick and all three m_OnClick blocks
+        /// in the saved scene were empty. The instructions screen had no button at all, and the
+        /// ready button lives on a screen that is INACTIVE while the instructions gate is open - so
+        /// wiring that button alone would still have stopped the session dead at Instructions.
+        ///
+        /// Driven through Button.OnPointerClick, so a button on a hidden screen fails here.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheGateButtonsAreWhatAdvanceTheSession()
+        {
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+
+            Assert.IsTrue(_refs.InstructionsScreen.activeSelf,
+                "the instructions gate is open but the instructions screen is not the one showing");
+
+            Click(_refs.InstructionsButton);
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase != SessionController.Phase.Instructions,
+                "the instructions gate to open when its button was pressed", 10f);
+
+            // Practice, answered without ever touching a gate helper, so the ready gate below can
+            // only have been opened by the button.
+            yield return AnswerPromptsUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Ready,
+                "the ready gate");
+
+            Assert.IsTrue(_refs.ReadyScreen.activeSelf);
+            Click(_refs.ReadyButton);
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Scored,
+                "the scored block to start when the ready button was pressed", 10f);
+        }
+
+        /// <summary>Answers every prompt but never opens a gate.</summary>
+        private IEnumerator AnswerPromptsUntil(Func<bool> done, string what, float timeout = 60f)
+        {
+            float deadline = Time.realtimeSinceStartup + timeout;
+            while (!done())
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail($"timed out waiting for {what}; phase={_controller.CurrentPhase}");
+
+                if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
+                {
+                    yield return PastTheAnticipationThreshold();
+                    if (_controller.Runner.IsAwaitingResponse)
+                        _controller.Runner.SubmitAnswer(Answer.No);
+                }
+
+                yield return null;
+            }
+        }
+
         // ------------------------------------------------- spec 9.3: backgrounding (brief A4/A5)
 
         /// <summary>
@@ -268,12 +409,29 @@ namespace OneBack.Tests
 
             yield return PlayThrough(Answer.No);
 
-            Assert.AreEqual(1, _controller.AllTrials.Count(t => t.Outcome == TrialOutcome.Invalidated),
-                "exactly the in-flight trial should be invalidated");
+            Assert.AreEqual(TrialsVoidedPerBlur,
+                _controller.AllTrials.Count(t => t.Outcome == TrialOutcome.Invalidated),
+                "a blur voids the interrupted trial AND the n that follow it - see " +
+                "SessionController.ContaminatedTrialsAfterAnInterruption");
         }
 
+        /// <summary>
+        /// What one blur costs, at the tier these tests run (2, so n = 1).
+        ///
+        /// 1 + n, not 1. In SingleCard mode the only card a patient sees during trial t is the
+        /// PROBE, stream[t+n] - which is the REFERENCE of trial t+n. So voiding trial t for a blur
+        /// leaves trial t+n asking the patient to compare against a card they may never have seen,
+        /// and the trials in between must hold their reference across a pause of unbounded,
+        /// patient-controlled length. Scoring any of them measures nothing.
+        /// </summary>
+        private const int TrialsVoidedPerBlur = 2;
+
+        /// <summary>
+        /// Renamed in fix round 1. It used to be ...InvalidatesThatTrialOnly and asserted exactly
+        /// that, which pinned the defect: see TrialsVoidedPerBlur.
+        /// </summary>
         [UnityTest]
-        public IEnumerator ABlurWhileThePromptIsOpenInvalidatesThatTrialOnly()
+        public IEnumerator ABlurWhileThePromptIsOpenVoidsThatTrialAndTheOnesItContaminated()
         {
             _controller.BeginSession();
             yield return PlayIntoTheScoredBlock();
@@ -290,13 +448,28 @@ namespace OneBack.Tests
 
             yield return PlayThrough(Answer.No);
 
-            Assert.AreEqual(1, _controller.AllTrials.Count(t => t.Outcome == TrialOutcome.Invalidated));
+            Assert.AreEqual(TrialsVoidedPerBlur,
+                _controller.AllTrials.Count(t => t.Outcome == TrialOutcome.Invalidated));
+
+            // The contaminated trial is the one immediately after the interrupted one, and it is
+            // still SHOWN - skipping it would break the chain for every trial after it too, because
+            // each probe is a later reference.
+            Assert.AreEqual(TrialOutcome.Invalidated, _controller.AllTrials[before + 1].Outcome,
+                "the trial whose reference was on screen during the blur was scored anyway");
         }
 
         /// <summary>
         /// Spec 9.3 asks for four things, not one: invalidate, exclude from scoring, PAUSE, and
         /// RESUME FROM THE NEXT TRIAL. Re-running the invalidated plan item would show the patient a
         /// card they have now seen, which is a different trial from the one scheduled.
+        ///
+        /// Fix round 1 changed two things here. The pause is now cleared through the READY BUTTON,
+        /// because the pause reuses the same gate the ready screen does and that gate had no
+        /// producer in the shipped build - a paused session could never have resumed in front of a
+        /// patient. And the invalidated count is TrialsVoidedPerBlur, not 1: this test used to
+        /// assert 1 and was the thing pinning the wrong behaviour in place. Resuming from the next
+        /// trial is right; scoring that next trial is not, because in an n-back the trial after the
+        /// discarded one is not independent of it.
         /// </summary>
         [UnityTest]
         public IEnumerator ABlurPausesTheBlockAndResumesFromTheNextTrial()
@@ -326,7 +499,18 @@ namespace OneBack.Tests
             Assert.AreEqual(SessionController.Phase.Paused, _controller.CurrentPhase);
             Assert.AreEqual(atPause, _controller.AllTrials.Count);
 
-            _controller.AdvanceFromGateForTests();
+            // Through the button on the paused screen, not through the method. In production this
+            // is the only way out of a pause.
+            Assert.IsTrue(_refs.ReadyScreen.activeSelf, "the pause does not show a screen with a button on it");
+            Click(_refs.ReadyButton);
+
+            // Asserted BEFORE PlayThrough, which would otherwise open the gate through the method
+            // and hide an unwired button. In the shipped build the button is the only way out of a
+            // pause, so this is the assertion that says a paused session can resume at all.
+            yield return WaitUntil(
+                () => _controller.CurrentPhase != SessionController.Phase.Paused,
+                "the pause to end when the ready button was pressed", 10f);
+
             yield return PlayThrough(Answer.No);
 
             var scored = _controller.AllTrials.Where(t => !t.Plan.IsPractice).ToList();
@@ -334,7 +518,7 @@ namespace OneBack.Tests
             CollectionAssert.AreEqual(Enumerable.Range(1, 20).ToList(),
                 scored.Select(t => t.Plan.SequenceNo).ToList(),
                 "a resumed block re-ran or skipped a plan item instead of continuing from the next one");
-            Assert.AreEqual(1, scored.Count(t => t.Outcome == TrialOutcome.Invalidated));
+            Assert.AreEqual(TrialsVoidedPerBlur, scored.Count(t => t.Outcome == TrialOutcome.Invalidated));
         }
 
         /// <summary>Exclusion is TrialResult's job already - verified here rather than re-implemented.</summary>
@@ -353,10 +537,17 @@ namespace OneBack.Tests
             var scored = _controller.AllTrials.Where(t => !t.Plan.IsPractice).ToList();
             var clinical = ClinicalScorer.Compute(_controller.Config, scored);
 
-            Assert.AreEqual(1, clinical.Invalidated);
-            Assert.AreEqual(19, clinical.ValidTrials,
+            Assert.AreEqual(TrialsVoidedPerBlur, clinical.Invalidated);
+            Assert.AreEqual(20 - TrialsVoidedPerBlur, clinical.ValidTrials,
                 "an invalidated trial still counted toward the valid pool");
-            Assert.IsFalse(scored.Single(t => t.Outcome == TrialOutcome.Invalidated).CountsTowardValidPool);
+            foreach (var voided in scored.Where(t => t.Outcome == TrialOutcome.Invalidated))
+                Assert.IsFalse(voided.CountsTowardValidPool);
+
+            // Spec 9.4's data_quality flips above 25% unusable. At tier 2 one blur costs 2 of 20,
+            // so a single interruption still yields a usable session; the third one does not. Said
+            // out loud because it IS a change - the previous rule cost 1 - and because a clinician
+            // reading "low" needs it to mean what it says.
+            Assert.AreEqual("ok", clinical.DataQuality);
         }
 
         // ------------------------------------------------------------- brief A2/A9: the detectors
@@ -478,6 +669,15 @@ namespace OneBack.Tests
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Instructions,
                 "the instructions screen", 20f);
+
+            // Staged ONCE AT SESSION START too, not first after trial 1 completes. A tab closed on
+            // the instructions screen used to beacon nothing at all - not even the patient identity
+            // - which is the window spec 9.3's "partial data beats none" can least afford to lose.
+            Assert.IsNotNull(_sink.LastStagedJson,
+                "nothing is staged before the first trial finishes, so a tab closed on the " +
+                "instructions screen reports nothing whatsoever");
+            StringAssert.Contains("\"patient_id\":\"test-patient\"", _sink.LastStagedJson);
+
             _controller.AdvanceFromGateForTests();
 
             yield return WaitUntil(() => _controller.AllTrials.Count >= 1, "the first trial", 60f);
@@ -495,28 +695,82 @@ namespace OneBack.Tests
                 "the staged snapshot never changed, so it is staged once rather than continuously");
         }
 
+        /// <summary>
+        /// The CONTROLLER clears it. That distinction is the whole of fix-round-1's S3.
+        ///
+        /// This test used to run against StubSink, which clears its own snapshot inside Send() on
+        /// success - as does UnityWebRequestSink. So the property held, and no change to
+        /// SessionController could ever have made this red, while the test's name and its section
+        /// header both said it covered SessionController. It was a test of the sink.
+        ///
+        /// The sink below deliberately does NOT self-clear, so the only thing that can produce a
+        /// cleared snapshot here is SessionController calling ClearStagedSnapshot itself.
+        /// </summary>
         [UnityTest]
         public IEnumerator ACompletedSessionClearsTheStagedAbandonSnapshot()
         {
+            var sink = new SinkThatNeverClearsItself();
+            _controller.Sink = sink;
+
             _controller.BeginSession();
             yield return PlayThrough(Answer.No);
             yield return new WaitForSecondsRealtime(0.5f);
 
-            Assert.IsNull(_sink.LastStagedJson,
-                "a completed session left an abandoned snapshot armed for the browser to beacon");
-            Assert.GreaterOrEqual(_sink.ClearCount, 1);
+            Assert.IsNotNull(sink.LastSentJson, "the session never sent its record at all");
+            Assert.IsNull(sink.LastStagedJson,
+                "a completed session left an abandoned snapshot armed for the browser to beacon. " +
+                "SessionController must clear it when the real send reports success; relying on " +
+                "the sink to clear its own is a property no change to the controller can break.");
+            Assert.AreEqual(1, sink.ClearCount);
+        }
+
+        /// <summary>
+        /// A sink with the staging behaviour of the real ones and none of their self-cleaning.
+        /// </summary>
+        private sealed class SinkThatNeverClearsItself : ITelemetrySink
+        {
+            public string LastSentJson { get; private set; }
+            public string LastStagedJson { get; private set; }
+            public int ClearCount { get; private set; }
+
+            public IEnumerator Send(SessionPayload payload, Action<bool> onComplete)
+            {
+                LastSentJson = AbandonSnapshot.SerializeWithStatus(payload, null);
+                yield return null;
+                onComplete?.Invoke(true);
+            }
+
+            public void StageAbandonSnapshot(SessionPayload payload) =>
+                LastStagedJson = AbandonSnapshot.Serialize(payload);
+
+            public void ClearStagedSnapshot()
+            {
+                LastStagedJson = null;
+                ClearCount++;
+            }
         }
 
         // ------------------------------------------------------------- brief A8: pre-prompt raycast
 
         /// <summary>
-        /// ResponsePanel ships saved OPEN (a CanvasGroup at its defaults). Between the trial screen
-        /// becoming visible and the first Run()'s ClosePrompt() a tap lands on a live button nothing
-        /// is listening to, and the patient gets the pressed-colour tint for a press that is not
-        /// recorded.
+        /// The hazard is real and this assertion is honest about WHO closes it, which the previous
+        /// version was not.
+        ///
+        /// ResponsePanel ships saved OPEN - a CanvasGroup at its defaults, alpha 1, interactable,
+        /// blocksRaycasts (MainGame.unity). A tap on a live button nothing is listening to gives the
+        /// patient the pressed-colour tint for a press that is never recorded.
+        ///
+        /// WHAT DELIVERS THE PROPERTY IS TrialRunner, not SessionController. Run()'s first
+        /// synchronous act is ClosePrompt(), and no rendered frame falls between
+        /// _refs.Show(TrialScreen) and that call, so there is no observable window for
+        /// SessionController.ClosePromptSurface to close. Fix round 1 proved that by mutation:
+        /// disabling ClosePromptSurface at every call site, boot through pause, left the old version
+        /// of this test GREEN. It was named for a guard it could not see. The controller still calls
+        /// ClosePromptSurface as belt and braces - see the comment there - but this test does not
+        /// claim to cover it, and deleting it will not turn this red.
         /// </summary>
         [UnityTest]
-        public IEnumerator TheResponsePanelIsNeverLiveBetweenTheTrialScreenAppearingAndTheFirstPrompt()
+        public IEnumerator TheResponsePanelIsNeverRaycastLiveOnAVisibleTrialScreenBeforeAPrompt()
         {
             _controller.BeginSession();
 
@@ -558,6 +812,45 @@ namespace OneBack.Tests
 
             Assert.IsTrue(_refs.Catalog.IsValidated,
                 "the boot gate did not validate the catalogue, so GetCard would throw mid-trial");
+        }
+
+        // ------------------------------------------------- spec 8.4: the instructions example
+
+        /// <summary>
+        /// Spec 8.4: Instructions shows "the rule, shown with real card sprites as a worked
+        /// example". The slots existed in the scene and nothing ever filled them, so the patient
+        /// read the rule next to three empty rectangles.
+        ///
+        /// Nothing here names a card. Spec section 10 records that a hardcoded card list is what
+        /// broke the original prompt doc, so the assertions are about POSITIONS in whatever deck the
+        /// folder produced: the slot n places along is the same sprite as the first, which is the
+        /// rule itself, and the rest are different.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheInstructionsWorkedExampleIsFilledFromTheCardCatalogue()
+        {
+            _controller.BeginSession();
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+
+            var cards = _refs.InstructionsExampleCards;
+            Assert.That(cards.Length, Is.GreaterThanOrEqualTo(3));
+
+            foreach (var card in cards)
+            {
+                Assert.IsTrue(card.sprite != null,
+                    $"{card.name} is still empty on the instructions screen");
+                Assert.AreEqual(1f, card.color.a, 1e-3f,
+                    $"{card.name} still carries the scene's placeholder tint, so the sprite draws " +
+                    "at ten percent opacity");
+            }
+
+            int n = _controller.Config.NBack;
+            Assert.AreSame(cards[0].sprite, cards[n].sprite,
+                "the worked example does not show the repeat the rule is about");
+            Assert.That(cards.Select(c => c.sprite).Distinct().Count(), Is.GreaterThan(1),
+                "every slot shows the same card, so the example shows no non-repeat");
         }
     }
 }

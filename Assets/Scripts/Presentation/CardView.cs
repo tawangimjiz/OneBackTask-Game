@@ -88,6 +88,7 @@ namespace OneBack.Presentation
             Sprite sprite = _catalog.GetCard(index);
 
             _image.sprite = sprite;
+            _image.color = Opaque;
             _image.enabled = true;
             _shownIndex = index;
         }
@@ -97,9 +98,29 @@ namespace OneBack.Presentation
             RequireBound(nameof(ShowBack));
 
             _image.sprite = _catalog.CardBack;
+            _image.color = Opaque;
             _image.enabled = true;
             _shownIndex = null;
         }
+
+        /// <summary>
+        /// The tint a drawn card is given, and the reason this class writes a colour at all.
+        ///
+        /// Fix round 1, and it was visible to nobody because every test in this project observes
+        /// CurrentCardIndex / IsShowingBack rather than pixels. BuildMainGameScene.CardSlot ships
+        /// every card Image with a PLACEHOLDER tint - white at alpha 0.10 - so an unassigned slot
+        /// reads as a faint card-shaped rectangle. Nothing anywhere then set it back: grep for
+        /// ".color" across Assets/Scripts found no assignment at all. So the saved scene's
+        /// ScreenRefs.CardImage (MainGame.unity, m_Color a: 0.1) drew EVERY card of EVERY trial at
+        /// ten percent opacity, over a 0.09/0.10/0.13 background. The card the whole instrument
+        /// asks the patient to hold in working memory was very nearly invisible.
+        ///
+        /// Written here rather than baked into the scene because this is the one place that puts a
+        /// card on screen: a scene-side fix would be undone by the next unrelated slot added with
+        /// the placeholder tint, and would not travel to any other Image this view is ever bound
+        /// to.
+        /// </summary>
+        private static readonly Color Opaque = Color.white;
 
         private void RequireBound(string caller)
         {

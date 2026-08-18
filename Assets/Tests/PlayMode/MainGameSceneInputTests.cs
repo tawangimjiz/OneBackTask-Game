@@ -27,8 +27,18 @@ namespace OneBack.Tests
     {
         private const string SceneName = "MainGame";
 
+        [TearDown]
+        public void RestoreTheAutoStart() =>
+            OneBack.Session.SessionController.SuppressAutoStartForTests = false;
+
         private static IEnumerator LoadTheShippedScene()
         {
+            // The shipped scene starts its own session now (fix round 1, B1). This fixture examines
+            // the scene's input plumbing, not its flow, and a live session left running here would
+            // go on driving trials into whatever test came next. Suppressed BEFORE the load,
+            // because Start is queued the moment the scene activates.
+            OneBack.Session.SessionController.SuppressAutoStartForTests = true;
+
             SceneManager.LoadScene(SceneName, LoadSceneMode.Single);
 
             // One frame to complete the load, a second so every Awake/OnEnable has run and the

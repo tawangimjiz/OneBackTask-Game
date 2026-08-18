@@ -88,6 +88,7 @@ namespace OneBack.Session
         private Answer _submitted = Answer.None;
         private double _submittedElapsedMs = -1d;
         private bool _invalidated;
+        private bool _invalidateNext;
         private bool _trialInFlight;
 
         /// <summary>
@@ -260,7 +261,10 @@ namespace OneBack.Session
             _submitted = Answer.None;
             _submittedElapsedMs = -1d;
             ElapsedUsedForTheResultMsForTests = -1d;
-            _invalidated = false;
+            // Normally false. The ONE thing that survives into a new trial is InvalidateNextTrial's
+            // latch: see that method for why a trial can be void before its first card is drawn.
+            _invalidated = _invalidateNext;
+            _invalidateNext = false;
             _pressWindow = PressWindow.BeforePrompt;
             _prePromptTaps = 0;
             _trialInFlight = true;
@@ -492,6 +496,25 @@ namespace OneBack.Session
         /// a blur during the inter-trial gap does not void the trial that follows it.
         /// </summary>
         public void InvalidateCurrentTrial() => _invalidated = true;
+
+        /// <summary>
+        /// Voids the NEXT trial before it starts, while still SHOWING it.
+        ///
+        /// This exists for the case InvalidateCurrentTrial cannot express: in SingleCard mode
+        /// (tiers 2 and 3) the only card a trial puts on screen is its PROBE, which is the
+        /// REFERENCE of the trial n later. So when a trial is voided because the tab was hidden,
+        /// the patient never saw a card that a later trial will ask them to compare against - and
+        /// that later trial is not a measurement of anything. See SessionController for the rule
+        /// that decides how many trials that is.
+        ///
+        /// The trial still RUNS. It has to: skipping it would break the chain for every trial
+        /// after it as well, because each trial's probe is the next reference. What it does not do
+        /// is solicit a response - Run()'s response loop tests this flag - so the patient is shown
+        /// the card, told the item is skipped (Strings.Skipped), and never graded on it.
+        ///
+        /// Consumed by the next Run() and cleared there, so it can never void two trials.
+        /// </summary>
+        public void InvalidateNextTrial() => _invalidateNext = true;
 
         private void OnDestroy() => DetachPressTargets();
 

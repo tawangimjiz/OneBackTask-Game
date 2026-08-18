@@ -160,6 +160,25 @@ namespace OneBack.Presentation
         public const float ReadyButtonTop = 0.40f;
 
         /// <summary>
+        /// The instructions screen's continue button.
+        ///
+        /// Fix round 1: the instructions screen shipped with NO button at all, so the gate the
+        /// session controller opens there had no producer of any kind - the session reached
+        /// Instructions and stopped. Sits BELOW the worked-example row, which is centred on
+        /// <see cref="ExampleCardAnchorY"/> (0.28) and is
+        /// <see cref="ExampleCardShorterAxisFraction"/> of the shorter axis tall, so at the
+        /// 1200x1600 reference the row spans 340..556 and this band spans 96..288.
+        ///
+        /// The band is deliberately the SAME HEIGHT as the ready button's (0.12 of the canvas),
+        /// so <see cref="MinCanvasHeightForReadyButtonFloor"/> is still the binding statement of
+        /// spec 8.2's 120-unit floor for every button in the instrument.
+        /// </summary>
+        public const float InstructionsButtonLeft = 0.25f;
+        public const float InstructionsButtonRight = 0.75f;
+        public const float InstructionsButtonBottom = 0.06f;
+        public const float InstructionsButtonTop = 0.18f;
+
+        /// <summary>
         /// Spec 8.2's 45%-of-the-shorter-axis rule, with NO vertical bound. This is the rule as
         /// written; TrialCardSize is the rule as it can actually be honoured on the trial screen.
         /// </summary>

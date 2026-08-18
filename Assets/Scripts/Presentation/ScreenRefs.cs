@@ -67,6 +67,17 @@ namespace OneBack.Presentation
         /// </summary>
         public Image[] InstructionsExampleCards;
 
+        /// <summary>
+        /// The instructions screen's continue button.
+        ///
+        /// Fix round 1: this screen had no button at all. SessionController opens a gate here and
+        /// waits for the patient to clear it, and there was nothing on screen that could - the
+        /// session reached Instructions and stopped there forever. Wiring the Ready button alone
+        /// would not have helped: the Ready button lives on the ReadyScreen, which is INACTIVE
+        /// while the instructions are up, so no pointer event can reach it.
+        /// </summary>
+        public Button InstructionsButton;
+
         public TMP_Text ReadyTitleText;
         public Button ReadyButton;
 

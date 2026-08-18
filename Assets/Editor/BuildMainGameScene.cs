@@ -186,6 +186,14 @@ namespace OneBack.EditorTools
             AddCardSizeRule(screen, LayoutMath.ExampleCardShorterAxisFraction,
                             capToTrialBand: false, cards: refs.InstructionsExampleCards);
 
+            // Fix round 1. This screen shipped with no button, so SessionController's instructions
+            // gate had no producer and the session stopped here permanently. Same proportional
+            // anchoring and the same band height as the ready button (see LayoutMath), and like it
+            // navigation is left at Automatic: nothing on this screen is timed.
+            refs.InstructionsButton = BigButton("ContinueButton", screen.transform, "", 52,
+                new Vector2(LayoutMath.InstructionsButtonLeft, LayoutMath.InstructionsButtonBottom),
+                new Vector2(LayoutMath.InstructionsButtonRight, LayoutMath.InstructionsButtonTop));
+
             return screen;
         }
 

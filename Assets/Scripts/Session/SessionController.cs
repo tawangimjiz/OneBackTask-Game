@@ -16,13 +16,27 @@ namespace OneBack.Session
     /// 9.3 for backgrounding and abandonment, 7 for the two scores.
     ///
     /// This is where every earlier task's conclusion is either honoured or quietly undone, so the
-    /// four that were paid for in blood are named here rather than left to be rediscovered:
+    /// ones that were paid for in blood are named here rather than left to be rediscovered:
     ///
+    ///   - The scene STARTS ITSELF. <see cref="Start"/> calls <see cref="BeginSession"/>. The first
+    ///     round of this file had no Start and no OnEnable, and every one of the 18 BeginSession
+    ///     call sites in the project was in a test - so the shipped scene booted, drew the Boot
+    ///     screen and sat there forever while 126 PlayMode tests were green. Do not remove Start
+    ///     without giving the scene another producer, and do not let the test suppression below
+    ///     escape a test build.
+    ///   - The gate has a PRODUCER ON EVERY SCREEN IT OPENS ON. <see cref="ReleaseGate"/> is wired
+    ///     to ScreenRefs.InstructionsButton and ScreenRefs.ReadyButton in Awake. Wiring the ready
+    ///     button alone is not enough and looks like it is: the instructions gate opens while
+    ///     ReadyScreen is INACTIVE, so no pointer event can reach that button. The instructions
+    ///     screen had no button at all until this round.
     ///   - A trial is invalidated on <see cref="TrialRunner.IsTrialInFlight"/>, NOT on
     ///     IsAwaitingResponse. The card is on screen during the reference, blank and probe phases,
     ///     when no prompt is open - so gating on IsAwaitingResponse leaves the trial scoreable in
     ///     exactly the window spec 9.3 exists to protect, and the patient is graded on a card they
     ///     never saw.
+    ///   - A blur costs 1 + n TRIALS IN SingleCard MODE, not one. See
+    ///     <see cref="ContaminatedTrialsAfterAnInterruption"/>. Scoring only the interrupted trial
+    ///     was the deepest defect in this file's first round.
     ///   - The abandon snapshot is re-staged AFTER EVERY TRIAL, never at the moment of hiding. By
     ///     the time the tab is going away the player loop is suspended and no managed code runs, so
     ///     there is nothing left to serialise. The jslib's pagehide listener beacons whatever was
@@ -30,9 +44,15 @@ namespace OneBack.Session
     ///   - The offline queue flush is STARTED, not awaited. Spec 9.2: the patient is never blocked
     ///     on the network, and awaiting is the one thing that reintroduces the block the flush's own
     ///     bound was designed to remove.
-    ///   - A trial is ended with <see cref="TrialRunner.AbortTrial"/>, never StopCoroutine, which
-    ///     does not dispose the iterator so the runner's finally never runs and the response panel
-    ///     stays raycast-live.
+    ///   - A blurred trial is ended with <see cref="TrialRunner.InvalidateCurrentTrial"/> and
+    ///     ALLOWED TO PLAY OUT. It is deliberately NOT ended with TrialRunner.AbortTrial: AbortTrial
+    ///     clears _trialInFlight without stopping the Run() coroutine, so the next Run() would be
+    ///     accepted while the previous one was still alive and the two would share _submitted and
+    ///     _rtClock - one physical press read as two TrialResults, which is the fabricated clinical
+    ///     data Task 12's re-entry guard exists to prevent. An earlier version of this comment
+    ///     claimed AbortTrial was called here; it never was, and it should not be. The cost of
+    ///     letting the trial finish is stated where it is paid, in
+    ///     <see cref="OnVisibilityChanged"/>.
     /// </summary>
     public sealed class SessionController : MonoBehaviour
     {
@@ -61,6 +81,13 @@ namespace OneBack.Session
         private bool _pauseRequested;
         private bool _sessionEnded;
         private bool _started;
+        private bool _gateButtonsWired;
+
+        /// <summary>
+        /// How many of the trials still to come must not be scored. See
+        /// <see cref="ContaminatedTrialsAfterAnInterruption"/>.
+        /// </summary>
+        private int _contaminatedTrialsRemaining;
 
         public Phase CurrentPhase { get; private set; } = Phase.Boot;
 
@@ -81,6 +108,22 @@ namespace OneBack.Session
         /// a test can assert the tick cadence the whole blur mechanism depends on.
         /// </summary>
         public WallClockGapDetector GapDetector => _watcher != null ? _watcher.GapDetector : null;
+
+#if UNITY_INCLUDE_TESTS
+        /// <summary>
+        /// Stops <see cref="Start"/> from beginning a session, for suites that need to configure the
+        /// sink, the time scale and the query string first and then drive BeginSession themselves.
+        ///
+        /// Compiled out of a shipping build entirely, which is the point: the auto-start is the only
+        /// thing that makes the instrument run, so the switch that can turn it off must not exist
+        /// where a patient could ever reach it. Same reasoning as
+        /// <see cref="TrialRunner.TimeScaleForTests"/> and WebBridge.SimulateTabHiddenForTesting.
+        ///
+        /// Static because it has to be set BEFORE the scene loads - by the time an instance exists,
+        /// its Start has already been queued.
+        /// </summary>
+        public static bool SuppressAutoStartForTests;
+#endif
 
         /// <summary>
         /// Scales every phase duration, for tests only. Assigning
@@ -118,11 +161,61 @@ namespace OneBack.Session
                 _watcher = new GameObject(VisibilityWatcher.ObjectName).AddComponent<VisibilityWatcher>();
 
             _watcher.VisibilityChanged += OnVisibilityChanged;
+
+            WireGateButtons();
+        }
+
+        /// <summary>
+        /// What makes the scene an instrument rather than a document.
+        ///
+        /// Nothing else in the project calls BeginSession outside a test. Without this the build
+        /// draws the Boot screen and stops: every screen in spec 8.4 unreachable, no trial ever run,
+        /// and no test able to tell, because each flow test calls BeginSession itself.
+        /// </summary>
+        private void Start()
+        {
+#if UNITY_INCLUDE_TESTS
+            if (SuppressAutoStartForTests) return;
+#endif
+            BeginSession();
         }
 
         private void OnDestroy()
         {
             if (_watcher != null) _watcher.VisibilityChanged -= OnVisibilityChanged;
+            UnwireGateButtons();
+        }
+
+        /// <summary>
+        /// Connects the two screens that open a gate to the thing that closes it.
+        ///
+        /// Runtime AddListener rather than a persistent UnityEvent baked into the scene: a
+        /// serialised call survives as a dangling reference when the method is renamed, and shows up
+        /// as a button that silently does nothing. This way a rename is a compile error.
+        ///
+        /// Button.onClick rather than a PressOnsetTarget, deliberately: onClick fires on pointer-UP
+        /// and folds the press duration into the event, which is fatal for a RESPONSE and irrelevant
+        /// here - nothing on a gate screen is measured. Requiring the release to land back on the
+        /// target is also the behaviour you want for a start button.
+        /// </summary>
+        private void WireGateButtons()
+        {
+            if (_gateButtonsWired || _refs == null) return;
+
+            if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.AddListener(ReleaseGate);
+            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(ReleaseGate);
+
+            _gateButtonsWired = true;
+        }
+
+        private void UnwireGateButtons()
+        {
+            if (!_gateButtonsWired || _refs == null) return;
+
+            if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.RemoveListener(ReleaseGate);
+            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(ReleaseGate);
+
+            _gateButtonsWired = false;
         }
 
         public void BeginSession()
@@ -166,6 +259,12 @@ namespace OneBack.Session
 
             BuildRunner();
 
+            // Staged ONCE HERE as well as after every trial. Until this round nothing was staged
+            // until the first trial COMPLETED, so a tab closed on the instructions screen or during
+            // trial 1 beaconed nothing at all - not even the patient identity - which is the window
+            // spec 9.3's "partial data beats none" is least able to afford to lose.
+            StageAbandonSnapshot();
+
             // STARTED, NOT AWAITED. See the class comment and spec 9.2.
             if (Sink is UnityWebRequestSink realSink) StartCoroutine(realSink.FlushQueue());
 
@@ -173,6 +272,8 @@ namespace OneBack.Session
             _refs.Show(_refs.InstructionsScreen);
             _refs.InstructionsTitleText.text = Strings.InstructionsTitle;
             _refs.InstructionsBodyText.text = Strings.InstructionsBody(_context.Config.NBack);
+            SetButtonLabel(_refs.InstructionsButton, Strings.ReadyButton);
+            ShowTheWorkedExample();
             yield return WaitForGate();
 
             yield return RunBlock(practice: true);
@@ -188,6 +289,39 @@ namespace OneBack.Session
             yield return ShowSummary();
         }
 
+        /// <summary>
+        /// Spec 8.4's Instructions row: "the rule, shown with real card sprites as a worked example".
+        ///
+        /// The slots ship EMPTY and are filled here, from CardCatalog, which reads the folder. Spec
+        /// section 10 records that a hardcoded card list is what broke the original prompt doc, so
+        /// nothing below names a card: the row is positions in whatever deck was loaded.
+        ///
+        /// The row IS the rule. The card at position n is the same card as the one at position 0 -
+        /// that pair is the YES answer, and n is read from the tier, so tier 3's example shows the
+        /// two-back pair rather than lying with a one-back one. Every other position is a distinct
+        /// card, so the row also carries a NO.
+        /// </summary>
+        private void ShowTheWorkedExample()
+        {
+            var slots = _refs.InstructionsExampleCards;
+            if (slots == null || _refs.Catalog == null || _refs.Catalog.Count == 0) return;
+
+            int n = _context.Config.NBack;
+
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] == null) continue;
+
+                int position = (i == n) ? 0 : i;
+                slots[i].sprite = _refs.Catalog.GetCard(position % _refs.Catalog.Count);
+
+                // The slots ship with BuildMainGameScene's placeholder tint - white at alpha 0.10 -
+                // which is right for an empty rectangle and would draw a real sprite at ten percent
+                // opacity. Same defect CardView fixes for the trial card; see CardView.Opaque.
+                slots[i].color = Color.white;
+            }
+        }
+
         private void BuildRunner()
         {
             CardView = gameObject.GetComponent<CardView>() ?? gameObject.AddComponent<CardView>();
@@ -201,12 +335,54 @@ namespace OneBack.Session
 #endif
         }
 
+        /// <summary>
+        /// How many trials AFTER an interruption cannot be a measurement of anything.
+        ///
+        /// THIS IS THE VALIDITY RULE, so it is stated in full. In SingleCard mode (tiers 2 and 3,
+        /// spec 9.1) the reference card is never re-displayed: the only card a patient sees during
+        /// trial t is stream[t+n], the PROBE - and stream[t+n] is the REFERENCE of trial t+n. So the
+        /// card trial t+n asks the patient to compare against was shown to them n trials earlier, as
+        /// somebody else's probe.
+        ///
+        /// Two things follow from an interruption at trial t, and both of them scored trials that
+        /// measure nothing until this round:
+        ///
+        ///   - Trial t+n's reference is the card that was on screen during trial t. The tab was
+        ///     hidden then. The patient may never have seen it at all.
+        ///   - Trials t+1 .. t+n-1 saw their references before the interruption, but the retention
+        ///     interval they must be held across is now the pause - which is UNBOUNDED and
+        ///     patient-controlled, nothing like the ~1 s inter-trial gap the instrument is
+        ///     calibrated on.
+        ///
+        /// So every one of trials t+1 .. t+n is disqualified, for one reason or the other, and the
+        /// interrupted trial itself makes 1 + n. Tier 1 is ReshowReference: it re-shows the
+        /// reference at the top of every trial, holds nothing across the gap, and is immune - the
+        /// count is zero there and the blurred trial alone is voided.
+        ///
+        /// Those trials are still SHOWN (see TrialRunner.InvalidateNextTrial). Skipping them would
+        /// break the chain for everything after them too, because each probe is a later reference.
+        ///
+        /// The cost is real and is not hidden: at tier 2 each blur costs 2 of the 20 scored trials,
+        /// at tier 3 each blur costs 3. Spec 9.4's data_quality flips at MORE THAN 25% unusable, so
+        /// tier 2 stays "ok" through two blurs and flips on the third, tier 3 stays "ok" for one and
+        /// flips on the second. That is the correct answer, not a regression: a session interrupted
+        /// three times genuinely is that degraded, and the previous behaviour reported it as clean
+        /// by scoring trials the patient could not possibly have answered from memory.
+        /// </summary>
+        private int ContaminatedTrialsAfterAnInterruption =>
+            _context != null && _context.Config.Presentation == PresentationMode.SingleCard
+                ? _context.Config.NBack
+                : 0;
+
         private IEnumerator RunBlock(bool practice)
         {
-            // Closed BEFORE the screen is shown. ResponsePanel is saved OPEN (a CanvasGroup at its
-            // defaults), so between the trial screen appearing and the first Run()'s ClosePrompt a
-            // tap would land on a live button nothing is listening to - and the patient would get
-            // the pressed-colour tint for a press that is not recorded.
+            // Closed BEFORE the screen is shown. Belt and braces - TrialRunner.Run's first
+            // synchronous act closes the panel too, and no rendered frame falls between these two
+            // statements, so this cannot be observed and no test can prove it. Kept anyway because
+            // the scene really does save ResponsePanel OPEN (a CanvasGroup at its defaults) and
+            // this class shows the trial screen; deleting it would make that safe only by accident
+            // of TrialRunner's internal ordering. See the S1 note in
+            // SessionFlowTests.TheResponsePanelIsNeverRaycastLiveOnAVisibleTrialScreen.
             ClosePromptSurface();
 
             CurrentPhase = practice ? Phase.Practice : Phase.Scored;
@@ -217,6 +393,10 @@ namespace OneBack.Session
             _refs.PracticeBadge.text = practice ? Strings.PracticeBadge : string.Empty;
             _refs.PromptText.text = string.Empty;
 
+            // A new block is a new card stream with its own priming cards, so nothing an
+            // interruption in the previous block contaminated reaches into this one.
+            _contaminatedTrialsRemaining = 0;
+
             var schedule = SequenceGenerator.Generate(_context.Config, _context.Seed, practice);
             int total = schedule.Trials.Count;
 
@@ -226,6 +406,13 @@ namespace OneBack.Session
                 _refs.ScoreText.text = practice
                     ? string.Empty
                     : $"{Strings.ScoreLabel} {_gameScorer.DisplayPoints}";
+
+                // Shown, but not scored. See ContaminatedTrialsAfterAnInterruption.
+                if (_contaminatedTrialsRemaining > 0)
+                {
+                    _contaminatedTrialsRemaining--;
+                    Runner.InvalidateNextTrial();
+                }
 
                 TrialResult result = null;
                 yield return Runner.Run(schedule.Trials[i], r => result = r);
@@ -254,10 +441,14 @@ namespace OneBack.Session
                 // continuing the loop is what "the next trial" means - re-running it would show the
                 // patient a card they have now seen, which is a different trial than the one
                 // scheduled.
+                //
+                // Not on the LAST trial of a block. There is no next trial to protect, and the block
+                // already ends in a gate (Ready) or in the summary - so pausing here would put two
+                // identical Ready screens back to back and ask the patient to clear both.
                 if (_pauseRequested)
                 {
                     _pauseRequested = false;
-                    yield return PauseUntilThePatientIsReady(practice);
+                    if (i < total - 1) yield return PauseUntilThePatientIsReady(practice);
                 }
             }
         }
@@ -274,6 +465,10 @@ namespace OneBack.Session
 
             yield return WaitForGate();
 
+            // Armed on RESUME, not when the blur was seen: the length of the pause is part of why
+            // the trials that follow it are disqualified.
+            _contaminatedTrialsRemaining = ContaminatedTrialsAfterAnInterruption;
+
             CurrentPhase = resumePhase;
             ClosePromptSurface();
             _refs.Show(_refs.TrialScreen);
@@ -289,15 +484,29 @@ namespace OneBack.Session
             var scored = _trials.Where(t => !t.Plan.IsPractice).ToList();
             var clinical = ClinicalScorer.Compute(_context.Config, scored);
 
-            _refs.SummaryTitleText.text = Strings.SummaryTitle;
+            // ONE fraction, and it is the record's. This used to read
+            // (Hits + CorrectRejections) / scored.Count, where scored.Count counts every scheduled
+            // trial including the invalidated ones - so after two blurs the screen said "correct 15
+            // of 20" while accuracy_percent in the payload was computed over 18. A screen and a
+            // record that disagree with nothing to explain the difference is how a clinician ends up
+            // trusting the wrong one; spec 8.7's copy fixes the SENTENCE, not the denominator.
             _refs.SummaryDetailText.text =
-                Strings.SummaryCorrect(clinical.Hits + clinical.CorrectRejections, scored.Count)
+                Strings.SummaryCorrect(clinical.Hits + clinical.CorrectRejections, clinical.ValidTrials)
                 + "\n" + Strings.SummaryScore(_gameScorer.DisplayPoints);
+            _refs.SummaryTitleText.text = Strings.SummaryTitle;
 
             // Spec 9.2: the Summary screen shows regardless of send status. It is already on screen
             // before the send starts, and nothing below can take it away.
             var payload = BuildPayload("completed");
-            yield return Sink.Send(payload, _ => { });
+            var sink = Sink;
+            yield return sink.Send(payload, ok =>
+            {
+                // Explicit, by THIS class, rather than relying on a sink clearing its own snapshot
+                // on success. Both shipped sinks happen to do that, which is why the property held -
+                // but it meant no change to this file could ever make the test for it fail, while
+                // the test's name said it covered this file.
+                if (ok) sink.ClearStagedSnapshot();
+            });
         }
 
         /// <summary>
@@ -308,7 +517,12 @@ namespace OneBack.Session
         private void StageAbandonSnapshot()
         {
             if (_sessionEnded || _context == null || !_context.IsValid || Sink == null) return;
-            Sink.StageAbandonSnapshot(BuildPayload("completed"));
+
+            // "abandoned", the value spec 9.3 requires, passed by the caller that means it. It used
+            // to pass "completed" and come out right only because both sinks relabel it downstream
+            // through AbandonSnapshot - a literal that was the exact opposite of the requirement,
+            // correct by a coincidence one layer away.
+            Sink.StageAbandonSnapshot(BuildPayload(AbandonSnapshot.AbandonedStatus));
         }
 
         private SessionPayload BuildPayload(string status) =>
@@ -341,8 +555,20 @@ namespace OneBack.Session
             if (_watcher != null) _watcher.ReBaseline();
         }
 
-        /// <summary>Wired to the Ready button, and called directly by tests.</summary>
-        public void AdvanceFromGateForTests() => _gateReleased = true;
+        /// <summary>
+        /// Opens whichever gate is currently waiting: the instructions gate, the ready gate, or the
+        /// pause a blur produced. Wired to ScreenRefs.InstructionsButton and ScreenRefs.ReadyButton
+        /// in <see cref="WireGateButtons"/>.
+        ///
+        /// This is a SHIPPING entry point and its name says so. It was called
+        /// AdvanceFromGateForTests, with a doc comment claiming it was wired to the ready button
+        /// while nothing anywhere called it but tests - so the name was the only honest half of the
+        /// pair, and it was honest about the wrong thing.
+        /// </summary>
+        public void ReleaseGate() => _gateReleased = true;
+
+        /// <summary>Alias kept so existing tests read the way they were written.</summary>
+        public void AdvanceFromGateForTests() => ReleaseGate();
 
         private void OnVisibilityChanged(bool visible)
         {
@@ -352,6 +578,11 @@ namespace OneBack.Session
             // IsTrialInFlight, NOT IsAwaitingResponse. See the class comment.
             if (Runner != null && Runner.IsTrialInFlight)
             {
+                // The trial is marked and then ALLOWED TO FINISH; see the class comment for why
+                // AbortTrial is not used. The cost, stated where it is paid: the pause spec 9.3 asks
+                // for does not arrive until the trial ends - up to a full trial later, ~9.5 s at
+                // tier 1 - and in the meantime the patient is shown a probe and allowed to answer a
+                // trial that has already been discarded.
                 Runner.InvalidateCurrentTrial();
                 _pauseRequested = true;
             }
