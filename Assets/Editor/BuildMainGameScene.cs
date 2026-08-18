@@ -60,6 +60,21 @@ namespace OneBack.EditorTools
 
             refs.Show(refs.BootScreen);
 
+            // The session controller and the visibility watcher. Both are root objects: neither is
+            // UI, and the watcher must keep ticking its gap detector regardless of which screen is
+            // active - parented under a screen it would stop the moment that screen was hidden,
+            // which is exactly when it has work to do.
+            var watcherGo = new GameObject(OneBack.Session.VisibilityWatcher.ObjectName);
+            watcherGo.AddComponent<OneBack.Session.VisibilityWatcher>();
+
+            var controllerGo = new GameObject("SessionController");
+            var controller = controllerGo.AddComponent<OneBack.Session.SessionController>();
+            var refsField = typeof(OneBack.Session.SessionController)
+                .GetField("_refs", System.Reflection.BindingFlags.NonPublic |
+                                   System.Reflection.BindingFlags.Instance);
+            refsField.SetValue(controller, refs);
+
+
             System.IO.Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
 

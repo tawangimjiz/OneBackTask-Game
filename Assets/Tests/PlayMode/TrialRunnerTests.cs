@@ -47,6 +47,10 @@ namespace OneBack.Tests
 
             _catalog = _root.AddComponent<CardCatalog>();
             _catalog.LoadNow();
+            // The boot gate, mirrored. CardCatalog refuses to hand out a card until
+            // TryValidate has passed (spec 9.3), so a rig that skipped it would be
+            // testing a state production never reaches.
+            Assert.IsTrue(_catalog.TryValidate(out var catalogError), catalogError);
 
             var canvasGo = new GameObject("Canvas", typeof(Canvas));
             canvasGo.transform.SetParent(_root.transform, false);

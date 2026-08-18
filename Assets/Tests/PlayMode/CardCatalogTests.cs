@@ -74,6 +74,10 @@ namespace OneBack.Tests
         [Test]
         public void CardsAreOrderedByTheirNumericPrefix()
         {
+            // The catalogue refuses to hand out card identities until spec 9.3's boot gate has
+            // passed. SessionController runs it at boot; a test that reads cards has to run it too.
+            Assert.IsTrue(_catalog.TryValidate(out var error), error);
+
             Assert.AreEqual("0. The Fool", _catalog.GetName(0));
             Assert.AreEqual("1. The Magician", _catalog.GetName(1));
             Assert.AreEqual("9. The Hermit", _catalog.GetName(9));
@@ -90,6 +94,8 @@ namespace OneBack.Tests
             Assert.AreEqual(CardCatalog.ExpectedDeckSize, _catalog.Count,
                 "deck did not load; the loop below would be vacuous");
 
+            Assert.IsTrue(_catalog.TryValidate(out var gateError), gateError);
+
             for (int i = 0; i < _catalog.Count; i++)
                 Assert.IsNotNull(_catalog.GetCard(i), $"index {i}");
         }
@@ -97,6 +103,10 @@ namespace OneBack.Tests
         [Test]
         public void OutOfRangeIndexThrows()
         {
+            // Through the boot gate first: otherwise the latch's InvalidOperationException fires
+            // before the range check and this test would pass for the wrong reason.
+            Assert.IsTrue(_catalog.TryValidate(out var gateError), gateError);
+
             Assert.Throws<System.ArgumentOutOfRangeException>(() => _catalog.GetCard(-1));
             Assert.Throws<System.ArgumentOutOfRangeException>(() => _catalog.GetCard(22));
         }

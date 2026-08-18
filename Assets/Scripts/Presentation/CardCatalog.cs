@@ -23,9 +23,20 @@ namespace OneBack.Presentation
 
         private Sprite[] _cards;
         private Sprite _cardBack;
+        private bool _validated;
 
         public int Count => _cards?.Length ?? 0;
         public Sprite CardBack => _cardBack;
+
+        /// <summary>
+        /// True once <see cref="TryValidate"/> has returned true, and false again the moment a
+        /// different deck is installed. Card IDENTITY is locked behind it - see <see cref="GetCard"/>.
+        ///
+        /// The card BACK and <see cref="Count"/> are deliberately not gated: the back carries no card
+        /// identity (it is the blank filler of spec 8.3) and the count is what a caller reads to
+        /// decide whether the deck loaded at all.
+        /// </summary>
+        public bool IsValidated => _validated;
 
         private void Awake() => LoadNow();
 
@@ -71,6 +82,10 @@ namespace OneBack.Presentation
         {
             _cards = cards;
             _cardBack = cardBack;
+
+            // A new deck has not been through the gate. Without this, a caller could validate the
+            // real deck, install a broken one, and still be handed cards from it.
+            _validated = false;
         }
 
         private static int SortKey(Sprite sprite)
@@ -86,9 +101,32 @@ namespace OneBack.Presentation
             return int.MaxValue;   // unparseable names sort last and fail validation
         }
 
+        /// <summary>
+        /// Hands back a card by deck index. THROWS UNTIL <see cref="TryValidate"/> HAS RETURNED TRUE.
+        ///
+        /// Spec 9.3 requires the asset check to happen "at boot with the offending names listed,
+        /// never mid-session", and the session controller does exactly that - but nothing ENFORCED
+        /// the ordering, so a future caller that forgot the gate got cards anyway and the first sign
+        /// of trouble was a missing sprite in trial 9, in front of a patient, with a telemetry row
+        /// naming a card that was never shown. The latch moves that failure from "a patient sees a
+        /// blank card mid-session" to "the developer sees an exception on the first call".
+        ///
+        /// Named separately from the range check below on purpose: an unvalidated catalogue and an
+        /// out-of-range index are different mistakes and the exception types say which is which.
+        /// </summary>
         public Sprite GetCard(int index)
         {
             if (_cards == null) LoadNow();
+
+            if (!_validated)
+                throw new InvalidOperationException(
+                    "CardCatalog.GetCard/GetName was called before TryValidate() returned true. The " +
+                    "deck must pass spec 9.3's boot gate before any card identity leaves this " +
+                    "object: an unchecked deck can be short, mis-numbered or contain a null sprite, " +
+                    "and every one of those puts a card in front of the patient - or a card NAME in " +
+                    "telemetry - that does not correspond to the trial that was planned. Call " +
+                    "TryValidate(out var error) at boot and fail to the error screen when it says no.");
+
             if (index < 0 || index >= _cards.Length)
                 throw new ArgumentOutOfRangeException(
                     nameof(index), index, $"deck holds {_cards.Length} cards");
@@ -149,7 +187,11 @@ namespace OneBack.Presentation
             }
 
             error = problems.Count == 0 ? null : string.Join("; ", problems);
-            return problems.Count == 0;
+
+            // The latch GetCard reads. Assigned rather than OR'd with its previous value: a deck that
+            // stops validating must stop handing out cards, not coast on an earlier pass.
+            _validated = problems.Count == 0;
+            return _validated;
         }
     }
 }
