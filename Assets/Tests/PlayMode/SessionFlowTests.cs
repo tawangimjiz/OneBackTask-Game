@@ -550,6 +550,161 @@ namespace OneBack.Tests
             Assert.AreEqual("ok", clinical.DataQuality);
         }
 
+        // --------------------------------------------------- task 17 / spec 6.2a: priming display
+
+        /// <summary>
+        /// R66: SingleCard presentation (tier 2/3) shows each stream card exactly once, so before
+        /// this fix trial 1 asked the patient to judge against stream[0..n-1] - cards no trial
+        /// ever put on screen. Tier 3 is used here (n=2) so a single card is not mistakeable for
+        /// coincidence.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator APrimingBeatShowsStreamZeroThroughNMinusOneBeforeTheFirstTrial()
+        {
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+            _controller.AdvanceFromGateForTests();
+
+            yield return WaitUntil(() => _controller.LastScheduleForTests != null,
+                "the practice block's schedule to be built");
+            var schedule = _controller.LastScheduleForTests;
+            Assert.AreEqual(2, schedule.NBack, "tier 3 must supply two priming cards for this test");
+
+            yield return WaitUntil(() => _controller.Runner != null && _controller.Runner.IsTrialInFlight,
+                "the first trial to start");
+
+            CollectionAssert.AreEqual(
+                new List<int> { schedule.Stream[0], schedule.Stream[1] },
+                _controller.PrimingCardsShownForTests,
+                "priming did not show stream[0..n-1], in order, before the first trial");
+
+            Assert.AreEqual(0, _controller.AllTrials.Count,
+                "a TrialResult existed before the first trial had even started");
+        }
+
+        /// <summary>
+        /// The priming cards are shown, not scored: no TrialResult is produced for them and the
+        /// block's trial counts are unaffected. Run at tier 3, where a defect that counted
+        /// priming as trials would inflate 4 practice trials to 6 and 20 scored trials to 22.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator PrimingCardsNeverBecomeTrialResults()
+        {
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.BeginSession();
+            yield return PlayThrough(Answer.No);
+
+            Assert.AreEqual(4, _controller.AllTrials.Count(t => t.Plan.IsPractice),
+                "priming cards leaked into the practice trial count");
+            Assert.AreEqual(20, _controller.AllTrials.Count(t => !t.Plan.IsPractice),
+                "priming cards leaked into the scored trial count");
+        }
+
+        /// <summary>
+        /// Tier 1 (ReshowReference) needs no priming: every trial already re-shows its own
+        /// reference, so there is no unseen-reference case (structure.md 6.2a). The first card
+        /// CardView ever shows once the block starts must be trial 1's own reference, with
+        /// nothing shown before it.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AReshowReferenceBlockRunsNoPrimingBeatsBeforeTrialOne()
+        {
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=1";
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+            _controller.AdvanceFromGateForTests();
+
+            yield return WaitUntil(() => _controller.LastScheduleForTests != null,
+                "the practice block's schedule to be built");
+            var schedule = _controller.LastScheduleForTests;
+            Assert.AreEqual(PresentationMode.ReshowReference, _controller.Config.Presentation,
+                "this test is only meaningful at tier 1");
+
+            int? firstShown = null;
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (firstShown == null)
+            {
+                if (Time.realtimeSinceStartup > deadline) Assert.Fail("no card was ever shown");
+                firstShown = _controller.CardView.CurrentCardIndex;
+                yield return null;
+            }
+
+            Assert.AreEqual(schedule.Trials[0].ReferenceCardIndex, firstShown,
+                "a card other than trial 1's own reference was shown first in a ReshowReference " +
+                "block - a priming beat leaked into a tier that needs none");
+            Assert.AreEqual(0, _controller.PrimingCardsShownForTests.Count,
+                "a ReshowReference (tier 1) block logged priming beats; RunBlock's presentation " +
+                "guard should have kept RunPriming from ever being called");
+        }
+
+        /// <summary>
+        /// A blur while the first priming card is on screen must not fall into the ordinary
+        /// trial-interruption pause: nothing has been scored yet and there is no trial to resume
+        /// from (SessionController.OnVisibilityChanged's _isPriming branch). Instead priming
+        /// discards the interrupted pass and starts over from stream[0].
+        ///
+        /// Proven through PrimingCardsShownForTests rather than by sampling CardView over time:
+        /// the restarted pass re-displays stream[0] with the SAME index as the interrupted one,
+        /// so nothing about the sprite on screen changes at the instant of restart - only the
+        /// log of what was shown, in order, reveals the repeat.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ABlurDuringPrimingRestartsFromStreamZeroInsteadOfPausing()
+        {
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+            _controller.AdvanceFromGateForTests();
+
+            yield return WaitUntil(() => _controller.LastScheduleForTests != null,
+                "the practice block's schedule to be built");
+            var schedule = _controller.LastScheduleForTests;
+            Assert.AreEqual(2, schedule.NBack, "tier 3 must supply two priming cards for this test");
+
+            // Blur while the FIRST priming card is showing.
+            yield return WaitUntil(() => _controller.PrimingCardsShownForTests.Count >= 1,
+                "the first priming card to be shown");
+
+            _controller.OnVisibilityChangedForTests(false);
+            _controller.OnVisibilityChangedForTests(true);
+
+            yield return WaitUntil(() => _controller.Runner != null && _controller.Runner.IsTrialInFlight,
+                "the first trial to start once priming has restarted and finished",
+                timeoutSeconds: 30f);
+
+            // Checked AFTER priming has run to completion, not only right after the blur: the
+            // wrong-mechanism bug this guards against (falling into the ordinary end-of-trial
+            // pause) would not flip CurrentPhase to Paused until a trial had run and completed -
+            // which happens inside the wait above - so asserting only immediately after the blur
+            // would not have caught it.
+            Assert.AreNotEqual(SessionController.Phase.Paused, _controller.CurrentPhase,
+                "a blur during priming pulled the block into the ordinary trial-interruption pause");
+
+            // Without the restart the log would read exactly [stream0, stream1]. The repeated
+            // stream0 is what proves the interrupted pass was discarded and priming began again,
+            // rather than resuming from where it left off or skipping ahead to stream1.
+            CollectionAssert.AreEqual(
+                new List<int> { schedule.Stream[0], schedule.Stream[0], schedule.Stream[1] },
+                _controller.PrimingCardsShownForTests,
+                "a blur during priming did not restart the sequence from stream[0]");
+
+            // The session must still recover fully: a restart costs one extra priming beat, not
+            // any trial.
+            yield return PlayThrough(Answer.No);
+            Assert.AreEqual(4, _controller.AllTrials.Count(t => t.Plan.IsPractice));
+            Assert.AreEqual(20, _controller.AllTrials.Count(t => !t.Plan.IsPractice));
+        }
+
         // ------------------------------------------------------------- brief A2/A9: the detectors
 
         /// <summary>

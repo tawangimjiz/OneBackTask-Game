@@ -84,6 +84,21 @@ namespace OneBack.Session
         private bool _gateButtonsWired;
 
         /// <summary>
+        /// True from the moment <see cref="RunPriming"/> starts showing stream[0] until it has
+        /// shown stream[n-1] and returned. Lets <see cref="OnVisibilityChanged"/> tell "a blur
+        /// during priming" apart from "a blur during the inter-trial gap" - see that method.
+        /// </summary>
+        private bool _isPriming;
+
+        /// <summary>
+        /// Set by <see cref="OnVisibilityChanged"/> while <see cref="_isPriming"/> is true; read
+        /// and cleared by <see cref="RunPriming"/> itself. There is no trial to invalidate and
+        /// nothing has been scored, so the response to a blur here is a full restart from
+        /// stream[0], not the trial-interruption bookkeeping <see cref="_pauseRequested"/> drives.
+        /// </summary>
+        private bool _primingRestartRequested;
+
+        /// <summary>
         /// How many of the trials still to come must not be scored. See
         /// <see cref="ContaminatedTrialsAfterAnInterruption"/>.
         /// </summary>
@@ -102,6 +117,25 @@ namespace OneBack.Session
         public TierConfig Config => _context?.Config;
 
         public IReadOnlyList<TrialResult> AllTrials => _trials;
+
+        /// <summary>
+        /// Test hook: the stream/trial schedule the block currently running (or last run) was
+        /// built from. Lets a test assert priming showed exactly stream[0..n-1] without
+        /// duplicating SequenceGenerator's seeded RNG to reconstruct the same numbers.
+        /// </summary>
+        internal TrialSchedule LastScheduleForTests { get; private set; }
+
+        /// <summary>
+        /// Test hook: the deck index passed to <see cref="CardView"/>.ShowCard for every priming
+        /// beat of the block currently running (or last run), in the order shown. A normal
+        /// SingleCard pass logs stream[0..n-1] once each; a blur mid-priming logs the discarded
+        /// pass's cards again before the restarted pass, which is what proves a restart happened
+        /// rather than a resume - see RunPriming. Empty for a ReshowReference (tier 1) block,
+        /// which runs no priming beats at all.
+        /// </summary>
+        internal IReadOnlyList<int> PrimingCardsShownForTests => _primingCardsShownForTests;
+
+        private readonly List<int> _primingCardsShownForTests = new List<int>();
 
         /// <summary>
         /// The wall-clock gap detector, owned by <see cref="VisibilityWatcher"/> and exposed here so
@@ -398,7 +432,19 @@ namespace OneBack.Session
             _contaminatedTrialsRemaining = 0;
 
             var schedule = SequenceGenerator.Generate(_context.Config, _context.Seed, practice);
+            LastScheduleForTests = schedule;
             int total = schedule.Trials.Count;
+
+            // Spec 6.2a: SingleCard mode (tier 2/3) shows each stream card exactly once, so
+            // trial 1 would otherwise ask the patient to compare against stream[0..n-1] - cards
+            // no trial ever puts on screen, and stream[0] is forced non-target (SequenceGenerator
+            // .BuildTargetSchedule), so a patient who always answers No would get it right without
+            // using memory at all. Priming displays those cards, unscored, first. Guarded here
+            // rather than inside RunPriming so a ReshowReference (tier 1) block never even
+            // constructs the coroutine - every trial there re-shows its own reference, so there is
+            // no unseen-reference case to prime away.
+            if (_context.Config.Presentation == PresentationMode.SingleCard)
+                yield return RunPriming(schedule);
 
             for (int i = 0; i < total; i++)
             {
@@ -451,6 +497,63 @@ namespace OneBack.Session
                     if (i < total - 1) yield return PauseUntilThePatientIsReady(practice);
                 }
             }
+        }
+
+        /// <summary>
+        /// Spec 6.2a: displays <paramref name="schedule"/>.Stream[0] through Stream[n-1] in
+        /// sequence, unscored, before the block's first trial. Each card is shown for
+        /// Config.ProbeMs, then replaced by the card back for Config.InterTrialMs before the
+        /// next one - InterTrialMs, deliberately, NOT BlankMs: BlankMs is 0 for tier 2/3
+        /// (TierConfig) because that field belongs to tier 1's reference-to-probe transition, and
+        /// using it here would leave no visible gap between priming cards.
+        ///
+        /// No TrialResult is produced and OpenPrompt is never called, so the response panel stays
+        /// exactly as ClosePromptSurface left it (RunBlock closes it before this runs) and there
+        /// is no live button a press could reach - nothing to skip or shorten this with.
+        ///
+        /// A blur restarts the WHOLE sequence from stream[0] rather than resuming - see
+        /// OnVisibilityChanged's _isPriming branch. Nothing has been scored yet, so unlike a
+        /// blurred trial there is no partial state worth preserving.
+        /// </summary>
+        private IEnumerator RunPriming(TrialSchedule schedule)
+        {
+            int n = schedule.NBack;
+            _primingCardsShownForTests.Clear();
+
+            _isPriming = true;
+            try
+            {
+                bool restart;
+                do
+                {
+                    restart = false;
+                    _primingRestartRequested = false;
+
+                    for (int i = 0; i < n; i++)
+                    {
+                        CardView.ShowCard(schedule.Stream[i]);
+                        _primingCardsShownForTests.Add(schedule.Stream[i]);
+                        yield return Wait(_context.Config.ProbeMs);
+                        if (_primingRestartRequested) { restart = true; break; }
+
+                        CardView.ShowBack();
+                        yield return Wait(_context.Config.InterTrialMs);
+                        if (_primingRestartRequested) { restart = true; break; }
+                    }
+                } while (restart);
+            }
+            finally
+            {
+                _isPriming = false;
+            }
+        }
+
+        /// <summary>Realtime wait scaled the same way TrialRunner.Wait is, for priming's beats.</summary>
+        private IEnumerator Wait(int milliseconds)
+        {
+            float seconds = milliseconds / 1000f * _timeScale;
+            if (seconds <= 0f) yield break;
+            yield return new WaitForSecondsRealtime(seconds);
         }
 
         private IEnumerator PauseUntilThePatientIsReady(bool practice)
@@ -574,6 +677,18 @@ namespace OneBack.Session
         {
             if (visible) return;
             if (_sessionEnded) return;
+
+            // Checked BEFORE Runner.IsTrialInFlight and the Practice/Scored branch below.
+            // Priming runs INSIDE a Practice or Scored phase but before any trial has been asked
+            // for, so Runner.IsTrialInFlight is false here and, without this branch, the phase
+            // check below would queue an ordinary end-of-trial pause - the wrong mechanism: there
+            // is no trial to resume from, and ContaminatedTrialsAfterAnInterruption does not apply
+            // because nothing has been scored yet. See RunPriming and structure.md 6.2a.
+            if (_isPriming)
+            {
+                _primingRestartRequested = true;
+                return;
+            }
 
             // IsTrialInFlight, NOT IsAwaitingResponse. See the class comment.
             if (Runner != null && Runner.IsTrialInFlight)
