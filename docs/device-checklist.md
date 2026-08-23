@@ -43,7 +43,11 @@ patient."
       logs routinely record. §5 chose that deliberately; it is still a deployment property someone
       must own (e.g. does the clinic's reverse proxy log full URLs?).
 - [ ] **Exception setting: `FullWithoutStacktrace` was chosen over `ExplicitlyThrownExceptionsOnly`**
-      (see the Task 16 build report for the measured 304,211-byte / ~1.2% cost). This converts
+      (see the Task 16 build report for the measured 304,211-byte / ~1.2% cost). The independent
+      review rebuilt both ways on a different machine and got different absolute byte counts
+      (~650-680KB higher on both settings) but the same ~1.2-1.3% relative difference — treat the
+      exact byte figures here and in `BuildWebGLPlayer.cs` as illustrative of one build/machine, not
+      as a reproducible constant; the relative conclusion is what's confirmed. This converts
       null-dereference and array-bounds crashes into reported failures instead of undefined
       behaviour, for a small size cost. If someone later finds this instrument's actual boot-time
       footprint too tight on the clinic's network, revisit this trade with real numbers, not by
@@ -171,9 +175,11 @@ Written so the next person does not have to guess what "checked" meant here.
 - The page's loading UI rendered and the progress bar advanced past 95% over repeated attempts.
 - The `.jslib`'s exported symbol names, and the Emscripten helpers it calls, all survive Unity's
   dead-code stripping in the actual shipped, gzip-compressed `framework.js` — decompressed and
-  grepped directly from both builds' output, not inferred from the build script's own (broken)
-  same-task check, which reads the compressed bytes as if they were plain text and reports every
-  symbol absent. That in-build check should be treated as unreliable until it decompresses first.
+  grepped directly from both builds' output. The build script's own same-task check
+  (`ReportJslibSurvival`) originally read the compressed bytes as if they were plain text and
+  reported every symbol absent; that was fixed in this same commit via `ReadPossiblyGzippedText`,
+  which gunzip-decompresses `.unityweb` files before scanning, and the independent review
+  confirmed it now reports all eight symbols present (zero absent) across two separate builds.
 
 **NOT verified — could not be, in this task's environment:**
 - Whether the session actually boots to the patient-context / instructions screen. Headless
