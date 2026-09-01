@@ -1,0 +1,128 @@
+using System;
+using System.Collections;
+using UnityEngine;
+using UnityEngine.UI;
+using OneBack.Core;
+using OneBack.Presentation;
+
+namespace OneBack.Session
+{
+    /// <summary>
+    /// The single interactive walkthrough (script T-01..T-09): teaches the one-back mechanic with
+    /// its own demo card pair, retrying with a fresh pair on a wrong answer, before the real
+    /// 4-trial Practice block begins. Never touches SequenceGenerator or the real deck/answer key.
+    /// </summary>
+    public sealed class GuidedTutorialRunner
+    {
+        private readonly DialogueController _dialogue;
+        private readonly CardView _cardView;
+        private readonly int _deckSize;
+        private readonly PressOnsetTarget _yesPress;
+        private readonly PressOnsetTarget _noPress;
+        private readonly CanvasGroup _responsePanel;
+        private readonly Func<int, int> _nextInt;
+
+        public float TimeScale { get; set; } = 1f;
+
+        public GuidedTutorialRunner(DialogueController dialogue, CardView cardView, int deckSize,
+            PressOnsetTarget yesPress, PressOnsetTarget noPress, CanvasGroup responsePanel,
+            Func<int, int> nextInt)
+        {
+            _dialogue = dialogue ?? throw new ArgumentNullException(nameof(dialogue));
+            _cardView = cardView ?? throw new ArgumentNullException(nameof(cardView));
+            if (deckSize < 2) throw new ArgumentOutOfRangeException(nameof(deckSize), deckSize,
+                "Need at least 2 cards to draw a demo pair.");
+            _deckSize = deckSize;
+            _yesPress = yesPress ?? throw new ArgumentNullException(nameof(yesPress));
+            _noPress = noPress ?? throw new ArgumentNullException(nameof(noPress));
+            _responsePanel = responsePanel ?? throw new ArgumentNullException(nameof(responsePanel));
+            _nextInt = nextInt ?? throw new ArgumentNullException(nameof(nextInt));
+        }
+
+        public IEnumerator Run()
+        {
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialGreeting);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn);
+
+            while (true)
+            {
+                var (referenceIndex, probeIndex, isMatch) = DrawDemoPair();
+
+                _cardView.ShowCard(referenceIndex);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard);
+
+                _cardView.ShowBack();
+                yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
+
+                _cardView.ShowCard(probeIndex);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard);
+
+                _cardView.ShowBack();
+                OpenResponsePanel();
+                _dialogue.Show(MascotDialogueStrings.TutorialQuestion);
+
+                Answer answer = Answer.None;
+                yield return WaitForAnswer(a => answer = a);
+                CloseResponsePanel();
+
+                bool correct = (answer == Answer.Yes) == isMatch;
+                if (correct)
+                {
+                    yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialCorrect);
+                    break;
+                }
+
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialWrong);
+            }
+
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialReady);
+            _dialogue.Hide();
+        }
+
+        private (int reference, int probe, bool isMatch) DrawDemoPair()
+        {
+            int reference = _nextInt(_deckSize);
+            bool isMatch = _nextInt(2) == 0;
+            int probe = isMatch ? reference : DrawDifferentIndex(reference);
+            return (reference, probe, isMatch);
+        }
+
+        private int DrawDifferentIndex(int exclude)
+        {
+            int candidate;
+            do { candidate = _nextInt(_deckSize); } while (candidate == exclude);
+            return candidate;
+        }
+
+        private IEnumerator WaitForAnswer(Action<Answer> onAnswer)
+        {
+            Answer result = Answer.None;
+            void OnYes(PressOnsetTarget _) => result = Answer.Yes;
+            void OnNo(PressOnsetTarget _) => result = Answer.No;
+
+            _yesPress.Pressed += OnYes;
+            _noPress.Pressed += OnNo;
+
+            while (result == Answer.None) yield return null;
+
+            _yesPress.Pressed -= OnYes;
+            _noPress.Pressed -= OnNo;
+            onAnswer(result);
+        }
+
+        private void OpenResponsePanel()
+        {
+            _responsePanel.alpha = 1f;
+            _responsePanel.interactable = true;
+            _responsePanel.blocksRaycasts = true;
+        }
+
+        private void CloseResponsePanel()
+        {
+            _responsePanel.alpha = 0f;
+            _responsePanel.interactable = false;
+            _responsePanel.blocksRaycasts = false;
+        }
+    }
+}

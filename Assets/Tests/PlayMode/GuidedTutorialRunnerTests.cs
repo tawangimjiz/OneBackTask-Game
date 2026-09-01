@@ -1,0 +1,206 @@
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using OneBack.Core;
+using OneBack.Presentation;
+using OneBack.Session;
+
+namespace OneBack.Tests
+{
+    public class GuidedTutorialRunnerTests
+    {
+        private GameObject _root;
+        private CoroutineHost _host;
+
+        // CardView/CardCatalog/Card Image rig, copied verbatim from TrialRunnerTests.SetUp
+        // (Assets/Tests/PlayMode/TrialRunnerTests.cs) since GuidedTutorialRunner drives the same
+        // CardView the real trials use, and the boot-gate/validation behaviour has to be honoured
+        // here too rather than re-guessed.
+        private CardCatalog _catalog;
+        private CardView _cardView;
+
+        private PressOnsetTarget _yesPress;
+        private PressOnsetTarget _noPress;
+        private CanvasGroup _responsePanel;
+        private DialogueController _dialogue;
+        private GameObject _dialogueBox;
+        private Button _advanceButton;
+
+        private sealed class CoroutineHost : MonoBehaviour { }
+
+        [SetUp]
+        public void SetUp()
+        {
+            _root = new GameObject("TutorialTestRig");
+            _host = _root.AddComponent<CoroutineHost>();
+
+            // --- verbatim from TrialRunnerTests.SetUp: CardView/CardCatalog/Card Image ---
+            _catalog = _root.AddComponent<CardCatalog>();
+            _catalog.LoadNow();
+            Assert.IsTrue(_catalog.TryValidate(out var catalogError), catalogError);
+
+            var canvasGo = new GameObject("Canvas", typeof(Canvas));
+            canvasGo.transform.SetParent(_root.transform, false);
+
+            var imageGo = new GameObject("Card", typeof(Image));
+            imageGo.transform.SetParent(canvasGo.transform, false);
+
+            _cardView = _root.AddComponent<CardView>();
+            _cardView.Bind(imageGo.GetComponent<Image>(), _catalog);
+            // --- end verbatim block ---
+
+            var panelGO = new GameObject("Panel");
+            panelGO.transform.SetParent(canvasGo.transform, false);
+            _responsePanel = panelGO.AddComponent<CanvasGroup>();
+
+            var yesGO = new GameObject("Yes");
+            yesGO.transform.SetParent(panelGO.transform, false);
+            yesGO.AddComponent<Image>();
+            yesGO.AddComponent<Button>();
+            _yesPress = yesGO.AddComponent<PressOnsetTarget>();
+
+            var noGO = new GameObject("No");
+            noGO.transform.SetParent(panelGO.transform, false);
+            noGO.AddComponent<Image>();
+            noGO.AddComponent<Button>();
+            _noPress = noGO.AddComponent<PressOnsetTarget>();
+
+            // Dialogue rig - same construction as DialogueControllerTests.SetUp.
+            _dialogueBox = new GameObject("DialogueBox");
+            _dialogueBox.transform.SetParent(_root.transform);
+            var nameGO = new GameObject("NameText");
+            nameGO.transform.SetParent(_dialogueBox.transform);
+            var nameText = nameGO.AddComponent<TMPro.TextMeshProUGUI>();
+            var portraitGO = new GameObject("Portrait");
+            portraitGO.transform.SetParent(_dialogueBox.transform);
+            var portraitImage = portraitGO.AddComponent<Image>();
+            var bodyGO = new GameObject("BodyText");
+            bodyGO.transform.SetParent(_dialogueBox.transform);
+            var bodyText = bodyGO.AddComponent<TMPro.TextMeshProUGUI>();
+            var buttonGO = new GameObject("AdvanceButton");
+            buttonGO.transform.SetParent(_dialogueBox.transform);
+            buttonGO.AddComponent<Image>();
+            _advanceButton = buttonGO.AddComponent<Button>();
+            var indicator = new GameObject("AdvanceIndicator");
+            indicator.transform.SetParent(_dialogueBox.transform);
+
+            var sprite = Sprite.Create(new Texture2D(1, 1), new Rect(0, 0, 1, 1), Vector2.zero);
+            var portraits = ScriptableObject.CreateInstance<MascotPortraits>();
+            portraits.SetEntriesForTests(new[]
+            {
+                new MascotPortraits.Entry { Key = "Greeting_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Talk1_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Talk2_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Spell_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Ball_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Question_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Happy_cat", Sprite = sprite },
+                new MascotPortraits.Entry { Key = "Sad_cat", Sprite = sprite },
+            });
+
+            _dialogue = new DialogueController();
+            _dialogue.Bind(_dialogueBox, nameText, portraitImage, bodyText, _advanceButton, indicator, portraits);
+        }
+
+        [TearDown]
+        public void TearDown() => Object.DestroyImmediate(_root);
+
+        private void Tap() => _advanceButton.onClick.Invoke();
+
+        [UnityTest]
+        public IEnumerator Run_CorrectFirstAnswer_CompletesAndHidesDialogue()
+        {
+            // Sequence: reference=3, isMatch-coin=0 (match) -> probe==reference, correct answer is Yes.
+            var draws = new Queue<int>(new[] { 3, 0 });
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+
+            Tap(); yield return null; // greeting
+            Tap(); yield return null; // self-intro
+            Tap(); yield return null; // lead-in
+            Tap(); yield return null; // first card
+            yield return new WaitForSecondsRealtime(0.05f); // 2000ms * 0.001 scale, plus margin
+            Tap(); yield return null; // second card
+
+            _yesPress.RaisePressedForTests(); // answering Yes when isMatch=true is correct
+            yield return null;
+
+            Tap(); yield return null; // "That's it — you've got it!"
+            Tap(); yield return null; // "Ready? Four cards — let's go!"
+            yield return null;
+
+            Assert.IsTrue(completed);
+            Assert.IsFalse(_dialogueBox.activeSelf, "dialogue box should hide once the tutorial completes");
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Run_WrongAnswerRedrawsFreshPairThenSucceeds()
+        {
+            // First pass: reference=1, coin=1 (mismatch) -> DrawDifferentIndex draws a THIRD value
+            // (5, != reference) for the probe -> answering Yes is WRONG.
+            // Retry pass: reference=5, coin=0 (match, no extra draw needed) -> answering Yes is
+            // correct.
+            //
+            // A mismatch pair costs 3 draws here (reference, coin, probe-candidate), not 2: the
+            // probe for a "no" pair has to be an actual fresh random draw excluded from the
+            // reference, not a value computed from the reference, or a fixed offset would make the
+            // "different card" claim untestable/gameable. That is the whole point of
+            // DrawDifferentIndex existing as a loop over _nextInt rather than e.g. "reference + 1".
+            var draws = new Queue<int>(new[] { 1, 1, 5, 5, 0 });
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+
+            Tap(); yield return null; // greeting
+            Tap(); yield return null; // self-intro
+            Tap(); yield return null; // lead-in
+            Tap(); yield return null; // first card (attempt 1)
+            yield return new WaitForSecondsRealtime(0.05f);
+            Tap(); yield return null; // second card (attempt 1)
+
+            _yesPress.RaisePressedForTests(); // wrong: mismatch pair, correct answer was No
+            yield return null;
+
+            Tap(); yield return null; // "Not quite — let's try that again..."
+            Tap(); yield return null; // first card (attempt 2, fresh pair)
+            yield return new WaitForSecondsRealtime(0.05f);
+            Tap(); yield return null; // second card (attempt 2)
+
+            _yesPress.RaisePressedForTests(); // correct this time: match pair
+            yield return null;
+
+            Tap(); yield return null; // "That's it — you've got it!"
+            Tap(); yield return null; // "Ready? Four cards — let's go!"
+            yield return null;
+
+            Assert.IsTrue(completed, "should eventually complete after a redraw");
+            Assert.AreEqual(0, draws.Count,
+                "should have drawn exactly 5 random values across both attempts (3 for the " +
+                "mismatched first attempt, 2 for the matched retry)");
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
+    }
+}

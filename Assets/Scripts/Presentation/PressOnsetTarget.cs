@@ -42,5 +42,8 @@ namespace OneBack.Presentation
         {
             Pressed?.Invoke(this);
         }
+
+        /// <summary>Test seam: raises <see cref="Pressed"/> without a real pointer-down event.</summary>
+        internal void RaisePressedForTests() => Pressed?.Invoke(this);
     }
 }
