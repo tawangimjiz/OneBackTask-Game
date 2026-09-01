@@ -20,6 +20,7 @@
 - All dialogue strings in this feature are an **English design draft** (confirmed script, not yet localized) — they live in a new `MascotDialogueStrings.cs`, deliberately separate from `Strings.cs`, so they are not subject to `StringsTests`' Thai-glyph/UTF-8/line-width assertions (those test `Strings.cs` specifically). Thai localization is an explicit follow-up, out of scope here.
 - Any new `ScreenRefs` field must be wired in `MainGame.unity` or `MainGameSceneTests.EveryScreenRefsFieldIsWiredInTheSavedScene` fails — Task 7 exists specifically to satisfy this.
 - Namespaces follow the existing per-folder convention seen in `TrialResult.cs` (`Assets/Scripts/Core/*.cs` → `OneBack.Core`): `Assets/Scripts/Presentation/*.cs` → `OneBack.Presentation`, `Assets/Scripts/Session/*.cs` → `OneBack.Session`. **Verify this against one real neighboring file (e.g. `CardView.cs`, `SessionController.cs`) at the start of Task 2** before trusting it further — if the real namespace differs, use the real one throughout.
+- **Assembly definitions (discovered mid-plan, Task 2 — confirmed by reading every `.asmdef` in the project):** `Assets/Scripts/Core/OneBack.Core.asmdef` is a standalone assembly (`OneBack.Core` namespace only, no Unity engine refs). `Assets/Scripts/OneBack.Runtime.asmdef` sits at `Assets/Scripts/` and governs everything under it recursively — `Presentation/` and `Session/` both compile into it, referencing `OneBack.Core` + TextMeshPro + `UnityEngine.UI`. On the test side: `Assets/Tests/EditMode/OneBack.Core.Tests.asmdef` references **only** `OneBack.Core` — any EditMode test referencing `OneBack.Presentation` or `OneBack.Session` types placed in that folder fails with `CS0234`. `Assets/Tests/EditModeScene/OneBack.Presentation.EditorTests.asmdef` is the existing, correct home for EditMode tests needing `OneBack.Runtime` types (references `OneBack.Runtime`, `UnityEngine.UI`, `Unity.InputSystem`, `Unity.TextMeshPro`). `Assets/Tests/PlayMode/OneBack.Runtime.Tests.asmdef` references both `OneBack.Core` and `OneBack.Runtime`, which is why `StringsTests.cs`/`TrialRunnerTests.cs` already compile fine there. **Every PlayMode test file this plan adds (Tasks 3, 5, 6) is correctly placed already; only Task 2's two EditMode test files needed correcting to `Assets/Tests/EditModeScene/`, done below.**
 
 ---
 
@@ -38,8 +39,8 @@
 - `Assets/Scripts/Session/SessionController.cs` — construct the new objects, run the tutorial before the practice block, run narration alongside each practice trial, run the closing dialogue after the practice block.
 
 **New test files:**
-- `Assets/Tests/EditMode/MascotPortraitsTests.cs`
-- `Assets/Tests/EditMode/MascotDialogueStringsTests.cs`
+- `Assets/Tests/EditModeScene/MascotPortraitsTests.cs`
+- `Assets/Tests/EditModeScene/MascotDialogueStringsTests.cs`
 - `Assets/Tests/PlayMode/DialogueControllerTests.cs`
 - `Assets/Tests/PlayMode/GuidedTutorialRunnerTests.cs`
 - `Assets/Tests/PlayMode/PracticeNarratorTests.cs`
@@ -87,8 +88,17 @@ git commit -m "assets: import mascot portrait sprites for the guided tutorial"
 - Create: `Assets/Scripts/Presentation/DialogueLine.cs`
 - Create: `Assets/Scripts/Presentation/MascotDialogueStrings.cs`
 - Create: `Assets/Scripts/Presentation/MascotPortraits.cs`
-- Test: `Assets/Tests/EditMode/MascotPortraitsTests.cs`
-- Test: `Assets/Tests/EditMode/MascotDialogueStringsTests.cs`
+- Test: `Assets/Tests/EditModeScene/MascotPortraitsTests.cs`
+- Test: `Assets/Tests/EditModeScene/MascotDialogueStringsTests.cs`
+
+  **Note on location:** not `Assets/Tests/EditMode/` — that folder's `OneBack.Core.Tests.asmdef`
+  only references `OneBack.Core`, and `MascotPortraits`/`MascotDialogueStrings` live in
+  `OneBack.Presentation` (part of the `OneBack.Runtime` assembly), so tests referencing them
+  placed there fail with `CS0234: The type or namespace name 'Presentation' does not exist in
+  the namespace 'OneBack'`. `Assets/Tests/EditModeScene/OneBack.Presentation.EditorTests.asmdef`
+  is this codebase's existing, established home for EditMode tests that need `OneBack.Runtime`
+  types — put these two files there instead. They still run under Unity's `TestMode.EditMode`;
+  only the folder changes.
 
 **Interfaces:**
 - Produces:
@@ -356,8 +366,8 @@ Run: `tests-run` with `testMode=EditMode`, filtered to `MascotPortraitsTests` an
 git add Assets/Scripts/Presentation/DialogueLine.cs Assets/Scripts/Presentation/DialogueLine.cs.meta \
         Assets/Scripts/Presentation/MascotDialogueStrings.cs Assets/Scripts/Presentation/MascotDialogueStrings.cs.meta \
         Assets/Scripts/Presentation/MascotPortraits.cs Assets/Scripts/Presentation/MascotPortraits.cs.meta \
-        Assets/Tests/EditMode/MascotPortraitsTests.cs Assets/Tests/EditMode/MascotPortraitsTests.cs.meta \
-        Assets/Tests/EditMode/MascotDialogueStringsTests.cs Assets/Tests/EditMode/MascotDialogueStringsTests.cs.meta
+        Assets/Tests/EditModeScene/MascotPortraitsTests.cs Assets/Tests/EditModeScene/MascotPortraitsTests.cs.meta \
+        Assets/Tests/EditModeScene/MascotDialogueStringsTests.cs Assets/Tests/EditModeScene/MascotDialogueStringsTests.cs.meta
 git commit -m "feat(dialogue): add DialogueLine, MascotDialogueStrings, MascotPortraits"
 ```
 
@@ -924,8 +934,7 @@ namespace OneBack.Session
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard);
 
                 _cardView.ShowBack();
-                _dialogue.Show(MascotDialogueStrings.TutorialGap);
-                yield return new WaitForSecondsRealtime(2000f / 1000f * TimeScale);
+                yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
 
                 _cardView.ShowCard(probeIndex);
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard);
@@ -1141,7 +1150,6 @@ public class PracticeNarratorTests
 ```csharp
 using System;
 using System.Collections;
-using UnityEngine;
 using OneBack.Core;
 using OneBack.Presentation;
 
@@ -1163,14 +1171,9 @@ namespace OneBack.Session
 
         public IEnumerator NarrateReferenceThroughPrompt(TierConfig cfg, float timeScale)
         {
-            _dialogue.Show(MascotDialogueStrings.PracticeReference);
-            yield return new WaitForSecondsRealtime(cfg.ReferenceMs / 1000f * timeScale);
-
-            _dialogue.Show(MascotDialogueStrings.PracticeBlank);
-            yield return new WaitForSecondsRealtime(cfg.BlankMs / 1000f * timeScale);
-
-            _dialogue.Show(MascotDialogueStrings.PracticeProbe);
-            yield return new WaitForSecondsRealtime(cfg.ProbeMs / 1000f * timeScale);
+            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeReference, cfg.ReferenceMs, timeScale);
+            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeBlank, cfg.BlankMs, timeScale);
+            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeProbe, cfg.ProbeMs, timeScale);
 
             _dialogue.Show(MascotDialogueStrings.PracticePrompt);
             // Holds here indefinitely — the caller (SessionController) stops this coroutine once
@@ -1179,8 +1182,7 @@ namespace OneBack.Session
 
         public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)
         {
-            _dialogue.Show(FeedbackLine(outcome));
-            yield return new WaitForSecondsRealtime(cfg.FeedbackMs / 1000f * timeScale);
+            yield return _dialogue.ShowAndHoldMs(FeedbackLine(outcome), cfg.FeedbackMs, timeScale);
         }
 
         private static DialogueLine FeedbackLine(TrialOutcome outcome)
