@@ -83,6 +83,11 @@ namespace OneBack.Session
         private bool _started;
         private bool _gateButtonsWired;
 
+        private DialogueController _dialogue;
+        private GuidedTutorialRunner _tutorial;
+        private PracticeNarrator _narrator;
+        private readonly System.Random _rng = new System.Random();
+
         /// <summary>
         /// True from the moment <see cref="RunPriming"/> starts showing stream[0] until it has
         /// shown stream[n-1] and returned. Lets <see cref="OnVisibilityChanged"/> tell "a blur
@@ -157,6 +162,28 @@ namespace OneBack.Session
         /// its Start has already been queued.
         /// </summary>
         public static bool SuppressAutoStartForTests;
+
+        /// <summary>
+        /// Skips the tap-gated dialogue overlay (the Guided Tutorial before practice, and the
+        /// Closing sequence after it) during <see cref="RunSession"/>, for suites written before
+        /// either existed.
+        ///
+        /// Both are genuinely interactive - <see cref="GuidedTutorialRunner.Run"/> waits on real
+        /// dialogue-advance taps and a real Yes/No press, and RunClosingDialogue waits on four
+        /// more advance taps - and <see cref="GuidedTutorialRunner"/> already has its own direct,
+        /// tap-driving PlayMode tests (GuidedTutorialRunnerTests) that exercise it end to end.
+        /// SessionFlowTests' PlayThrough/PlayIntoTheScoredBlock/AnswerPromptsUntil helpers only
+        /// ever drive TrialRunner's real prompt and the two screen-gate buttons; left wired in
+        /// unconditionally, every one of those tests would stall forever on a dialogue tap nothing
+        /// in that file simulates, rather than reaching Summary/Ready/Scored as they assert.
+        ///
+        /// Defaults true - the opposite of <see cref="SuppressAutoStartForTests"/> - precisely so
+        /// the existing suite keeps passing without being rewritten to drive dialogue taps and
+        /// press-onset events it was never asked to cover. Compiled out of a shipping build
+        /// entirely, same as every other test-only switch in this class, so the real dialogue
+        /// overlay always runs for an actual patient.
+        /// </summary>
+        public static bool SkipGuidedTutorialForTests = true;
 #endif
 
         /// <summary>
@@ -310,7 +337,20 @@ namespace OneBack.Session
             ShowTheWorkedExample();
             yield return WaitForGate();
 
+            _refs.Show(_refs.TrialScreen);
+#if UNITY_INCLUDE_TESTS
+            if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
+#else
+            yield return _tutorial.Run();
+#endif
+
             yield return RunBlock(practice: true);
+
+#if UNITY_INCLUDE_TESTS
+            if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
+#else
+            yield return RunClosingDialogue();
+#endif
 
             CurrentPhase = Phase.Ready;
             _refs.Show(_refs.ReadyScreen);
@@ -367,6 +407,16 @@ namespace OneBack.Session
 #if UNITY_INCLUDE_TESTS
             Runner.TimeScaleForTests = _timeScale;
 #endif
+
+            _dialogue = new DialogueController();
+            _dialogue.Bind(_refs.DialogueBox, _refs.DialogueNameText, _refs.DialoguePortraitImage,
+                _refs.DialogueBodyText, _refs.DialogueAdvanceButton, _refs.DialogueAdvanceIndicator,
+                _refs.Portraits);
+
+            _tutorial = new GuidedTutorialRunner(_dialogue, CardView, _context.Config.DeckSize,
+                _refs.YesPress, _refs.NoPress, _refs.ResponsePanel, _rng.Next);
+
+            _narrator = new PracticeNarrator(_dialogue);
         }
 
         /// <summary>
@@ -460,8 +510,14 @@ namespace OneBack.Session
                     Runner.InvalidateNextTrial();
                 }
 
+                Coroutine narration = null;
+                if (practice)
+                    narration = StartCoroutine(_narrator.NarrateReferenceThroughPrompt(_context.Config, _timeScale));
+
                 TrialResult result = null;
                 yield return Runner.Run(schedule.Trials[i], r => result = r);
+
+                if (narration != null) StopCoroutine(narration);
 
                 if (result != null)
                 {
@@ -480,6 +536,11 @@ namespace OneBack.Session
                     yield return new WaitForSecondsRealtime(
                         _context.Config.FeedbackMs / 1000f * _timeScale);
                     _refs.FeedbackText.text = string.Empty;
+                }
+
+                if (practice && result != null)
+                {
+                    yield return _narrator.ShowFeedback(result.Outcome, _context.Config, _timeScale);
                 }
 
                 // Spec 9.3 asks for four things and this is the third and fourth: PAUSE, and resume
@@ -576,6 +637,19 @@ namespace OneBack.Session
             ClosePromptSurface();
             _refs.Show(_refs.TrialScreen);
             _refs.PracticeBadge.text = practice ? Strings.PracticeBadge : string.Empty;
+        }
+
+        /// <summary>
+        /// Spec's Closing beat (C-01..C-04): four tap-gated lines after the practice block ends
+        /// and before the Ready gate opens onto the scored block.
+        /// </summary>
+        private IEnumerator RunClosingDialogue()
+        {
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingPraise);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingEncouragement);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingReady);
+            _dialogue.Hide();
         }
 
         private IEnumerator ShowSummary()
