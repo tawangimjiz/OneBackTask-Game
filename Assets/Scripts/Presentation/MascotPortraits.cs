@@ -26,5 +26,8 @@ namespace OneBack.Presentation
         }
 
         internal void SetEntriesForTests(Entry[] entries) => _entries = entries;
+
+        /// <summary>Editor-tooling entry point for building the MascotPortraits asset (e.g. scene setup scripts), where the caller runs in a separate assembly and cannot reach the internal test-only setter.</summary>
+        public void SetEntries(Entry[] entries) => _entries = entries;
     }
 }
