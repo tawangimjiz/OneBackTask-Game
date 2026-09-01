@@ -35,10 +35,10 @@ namespace OneBack.Core
         /// <summary>Longest permitted run of consecutive non-targets.</summary>
         public int MaxTargetGap => 5;
 
-        public int ProbeMs => 3000;
-        public int ResponseTimeoutMs => 5000;
-        public int FeedbackMs => 1200;
-        public int InterTrialMs => 500;
+        public int ProbeMs => 5500;
+        public int ResponseTimeoutMs => 10000;
+        public int FeedbackMs => 2000;
+        public int InterTrialMs => 2000;
 
         /// <summary>Below this reaction time the response is a guess, not a decision.</summary>
         public int AnticipationMs => 150;
@@ -89,8 +89,8 @@ namespace OneBack.Core
                         NBack = 1,
                         Presentation = PresentationMode.ReshowReference,
                         LureCount = 0,
-                        ReferenceMs = 1500,
-                        BlankMs = 300
+                        ReferenceMs = 5500,
+                        BlankMs = 2000
                     };
             }
         }

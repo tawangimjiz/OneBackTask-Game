@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,9 +31,31 @@ namespace OneBack.Presentation
     /// </summary>
     public sealed class CardView : MonoBehaviour
     {
+        /// <summary>
+        /// Visual flip durations, equalized in both directions per product request. Cosmetic only -
+        /// the sprite and the CurrentCardIndex/IsShowingBack properties still change synchronously
+        /// inside ShowCard/ShowBack (see the class comment), so this animation cannot desynchronise
+        /// what the tests observe from what is on screen. It also does not gate TrialRunner's phase
+        /// timers, which keep running on TierConfig's clinical timings regardless of whether the
+        /// flip has finished playing.
+        /// </summary>
+        private const float BackToFrontSeconds = 0.5f;
+        private const float FrontToBackSeconds = 0.5f;
+
+        /// <summary>
+        /// Held after a card's FRONT finishes flipping into view, so the patient has time to
+        /// read/view it before CardView considers the flip-and-hold cycle done. Not applied when
+        /// flipping to the back (ShowBack) - there is nothing on the back to read. This is cosmetic
+        /// only: TrialRunner's own ProbeMs/ReferenceMs timers are what actually gate how long a card
+        /// stays on screen for scoring purposes (spec 6/9.3); this just delays when a new flip is
+        /// free to start.
+        /// </summary>
+        private const float FrontReadHoldSeconds = 6f;
+
         private Image _image;
         private CardCatalog _catalog;
         private int? _shownIndex;
+        private Coroutine _flipRoutine;
 
         /// <summary>True once this view has a live Image and catalogue to draw with.</summary>
         private bool Bound => _image != null && _catalog != null;
@@ -91,6 +114,12 @@ namespace OneBack.Presentation
             _image.color = Opaque;
             _image.enabled = true;
             _shownIndex = index;
+
+            // Transition animation for the back-of-Card-1 -> front-of-Card-2 case (spec 6.1's
+            // reference-then-probe sequence, and every trial-to-trial handoff): unconditional, so
+            // every card that comes on screen flips in the same way regardless of what was showing
+            // a moment ago - the back, or a different card entirely.
+            PlayFlip(BackToFrontSeconds, FrontReadHoldSeconds);
         }
 
         public void ShowBack()
@@ -101,6 +130,52 @@ namespace OneBack.Presentation
             _image.color = Opaque;
             _image.enabled = true;
             _shownIndex = null;
+            PlayFlip(FrontToBackSeconds, holdSecondsAfter: 0f);
+        }
+
+        /// <summary>
+        /// Plays a scale-based flip of the card's RectTransform over <paramref name="seconds"/>. The
+        /// content is already correct by the time this runs (see ShowCard/ShowBack above), so this
+        /// only ever animates presentation, never state.
+        /// </summary>
+        private void PlayFlip(float seconds, float holdSecondsAfter)
+        {
+            if (_flipRoutine != null) StopCoroutine(_flipRoutine);
+            _flipRoutine = StartCoroutine(FlipRoutine(seconds, holdSecondsAfter));
+        }
+
+        private IEnumerator FlipRoutine(float seconds, float holdSecondsAfter)
+        {
+            var rect = _image.rectTransform;
+            float elapsed = 0f;
+            while (elapsed < seconds)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / seconds);
+                // Eased scale-x sweep: 0 (edge-on, card looks like a vertical line) to 1 (full
+                // width), which reads as a flip since the correct face is already showing.
+                float eased = Mathf.Sin(t * Mathf.PI * 0.5f);
+                rect.localScale = new Vector3(eased, 1f, 1f);
+                yield return null;
+            }
+            rect.localScale = Vector3.one;
+
+            OnFlipAnimationComplete();
+
+            if (holdSecondsAfter > 0f)
+                yield return new WaitForSeconds(holdSecondsAfter);
+
+            _flipRoutine = null;
+        }
+
+        /// <summary>
+        /// Fires the instant the visual flip settles at full scale - the explicit "animation
+        /// complete" callback the read-hold above runs after. A hook only for now: nothing
+        /// downstream subscribes yet, but it keeps "after the animation completes" a real, named
+        /// event rather than an implicit point in the loop above.
+        /// </summary>
+        private void OnFlipAnimationComplete()
+        {
         }
 
         /// <summary>

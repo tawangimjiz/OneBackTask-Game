@@ -57,7 +57,7 @@ namespace OneBack.Tests
         /// to pass a verdict on.
         ///
         /// An Invalidated trial is one the tab lost visibility for - spec 9.3 excludes it precisely
-        /// because the patient never saw the card - so 1200 ms of "incorrect x" tells an MCI patient
+        /// because the patient never saw the card - so 2000 ms of "incorrect x" tells an MCI patient
         /// they failed something they were never shown. An Anticipation is excluded from d-prime
         /// whether or not the answer was right (spec 6.6), so roughly half of them were correct and
         /// "incorrect" is simply false. Both used to reach FeedbackFor's and IconFor's default case.
@@ -76,7 +76,7 @@ namespace OneBack.Tests
                     $"FeedbackFor({outcome}) is \"{Strings.Wrong}\". An invalidated trial is one the " +
                     "patient never saw (spec 9.3) and an anticipation may well have been answered " +
                     "correctly (spec 6.6) - neither is the patient getting something wrong, and this " +
-                    "string is shown to a person with MCI for 1200 ms.");
+                    "string is shown to a person with MCI for 2000 ms.");
 
                 Assert.AreNotEqual(Strings.IconFor(TrialOutcome.Miss), Strings.IconFor(outcome),
                     $"IconFor({outcome}) is the wrong-mark. Spec 8.8 pairs the icon with the text " +

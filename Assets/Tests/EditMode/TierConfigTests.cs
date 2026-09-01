@@ -11,8 +11,8 @@ namespace OneBack.Core.Tests
             Assert.AreEqual(1, cfg.NBack);
             Assert.AreEqual(PresentationMode.ReshowReference, cfg.Presentation);
             Assert.AreEqual(0, cfg.LureCount);
-            Assert.AreEqual(1500, cfg.ReferenceMs);
-            Assert.AreEqual(300, cfg.BlankMs);
+            Assert.AreEqual(5500, cfg.ReferenceMs);
+            Assert.AreEqual(2000, cfg.BlankMs);
         }
 
         [Test]
@@ -47,13 +47,13 @@ namespace OneBack.Core.Tests
                 Assert.AreEqual(6, cfg.TargetCount, $"tier {tier} targets");
                 Assert.AreEqual(4, cfg.PracticeTrials, $"tier {tier} practice trials");
                 Assert.AreEqual(2, cfg.PracticeTargetCount, $"tier {tier} practice targets");
-                Assert.AreEqual(3000, cfg.ProbeMs, $"tier {tier} probe");
-                Assert.AreEqual(5000, cfg.ResponseTimeoutMs, $"tier {tier} timeout");
+                Assert.AreEqual(5500, cfg.ProbeMs, $"tier {tier} probe");
+                Assert.AreEqual(10000, cfg.ResponseTimeoutMs, $"tier {tier} timeout");
                 Assert.AreEqual(150, cfg.AnticipationMs, $"tier {tier} anticipation");
                 Assert.AreEqual(1000, cfg.FastAnswerMs, $"tier {tier} fast bonus");
                 Assert.AreEqual(22, cfg.DeckSize, $"tier {tier} deck");
-                Assert.AreEqual(1200, cfg.FeedbackMs, $"tier {tier} feedback");
-                Assert.AreEqual(500, cfg.InterTrialMs, $"tier {tier} inter-trial");
+                Assert.AreEqual(2000, cfg.FeedbackMs, $"tier {tier} feedback");
+                Assert.AreEqual(2000, cfg.InterTrialMs, $"tier {tier} inter-trial");
                 Assert.AreEqual(5, cfg.MaxTargetGap, $"tier {tier} max target gap");
             }
         }

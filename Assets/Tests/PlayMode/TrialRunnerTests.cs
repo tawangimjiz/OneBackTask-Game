@@ -114,7 +114,7 @@ namespace OneBack.Tests
         /// per spec 6.6, because a sub-150 ms tap is a guess. That is behaviour to keep, not to
         /// assert around. 50 ms of REAL time clears the threshold at every scale used in this file
         /// (RT is real time divided by the scale, so 50 ms reports as 250-1000 ms here) while
-        /// staying well inside the scaled 5000 ms response window.
+        /// staying well inside the scaled 10000 ms response window.
         /// </summary>
         private static WaitForSecondsRealtime PastTheAnticipationThreshold() =>
             new WaitForSecondsRealtime(0.05f);
@@ -401,9 +401,9 @@ namespace OneBack.Tests
         }
 
         /// <summary>
-        /// Tier 1 spends 4800 ms presenting cards before the prompt opens. If the clock were
+        /// Tier 1 spends 13000 ms presenting cards before the prompt opens. If the clock were
         /// started at the top of Run() instead of at the prompt, every Tier 1 RT would be about
-        /// 4800 ms too large and every trial would look like a slow but valid response.
+        /// 13000 ms too large and every trial would look like a slow but valid response.
         ///
         /// The bound is deliberately loose. RT is real elapsed time divided by the scale, so at
         /// 0.1 a single frame of noise is reported as ten times its real length; a tight bound here
@@ -413,7 +413,7 @@ namespace OneBack.Tests
         public IEnumerator TheReactionTimeIsMeasuredFromThePromptNotFromTheTrialStart()
         {
             BindTier(1);
-            _runner.TimeScaleForTests = 0.1f;   // 1500 + 300 + 3000 ms of presentation -> 480 ms
+            _runner.TimeScaleForTests = 0.1f;   // 5500 + 2000 + 5500 ms of presentation -> 1300 ms
 
             TrialResult result = null;
             _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r));
@@ -426,7 +426,7 @@ namespace OneBack.Tests
             Assert.Greater(result.ResponseTimeMs, 0);
             Assert.Less(result.ResponseTimeMs, 2500,
                 $"Reported RT was {result.ResponseTimeMs} ms for a press made ~20 ms (scaled: " +
-                "~200 ms) after the prompt opened. Tier 1 presents cards for 4800 ms before the " +
+                "~200 ms) after the prompt opened. Tier 1 presents cards for 13000 ms before the " +
                 "prompt, so a value in that region means the clock is being started at the trial " +
                 "start rather than at the prompt. Spec 6.5.");
         }
@@ -435,7 +435,7 @@ namespace OneBack.Tests
         public IEnumerator NoResponseWithinTheWindowProducesAnOmission()
         {
             BindTier(2);
-            _runner.TimeScaleForTests = 0.02f;   // 5000 ms timeout -> 100 ms
+            _runner.TimeScaleForTests = 0.02f;   // 10000 ms timeout -> 200 ms
 
             TrialResult result = null;
             yield return _runner.Run(Plan(true), r => result = r);
@@ -1051,7 +1051,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator APressInTheFrameAfterThePromptPaintsIsAResponseNotANonResponse()
         {
-            BindTier(1);   // Tier 1: the prompt is 4800 scaled ms in, so Update has time to arm
+            BindTier(1);   // Tier 1: the prompt is 13000 scaled ms in, so Update has time to arm
             _runner.TimeScaleForTests = 0.1f;
 
             var presserGo = new GameObject("PressesFromUpdate");

@@ -695,7 +695,7 @@ namespace OneBack.Session
             {
                 // The trial is marked and then ALLOWED TO FINISH; see the class comment for why
                 // AbortTrial is not used. The cost, stated where it is paid: the pause spec 9.3 asks
-                // for does not arrive until the trial ends - up to a full trial later, ~9.5 s at
+                // for does not arrive until the trial ends - up to a full trial later, ~29 s at
                 // tier 1 - and in the meantime the patient is shown a probe and allowed to answer a
                 // trial that has already been discarded.
                 Runner.InvalidateCurrentTrial();

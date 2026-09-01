@@ -142,7 +142,7 @@ namespace OneBack.Session
         private float _timeScaleForTests = 1f;
 
         /// <summary>
-        /// Test hook: scales every phase duration so a suite does not spend 9.5 s per trial. The
+        /// Test hook: scales every phase duration so a suite does not spend 29 s per trial. The
         /// reaction time is divided back out by the same factor, so reported RT stays in real
         /// milliseconds.
         ///
@@ -274,7 +274,7 @@ namespace OneBack.Session
 
             // Stamped at the START of the trial, not after the response window closes. A field
             // called OccurredAt has to mean "when this trial happened"; stamping it at completion
-            // would put it up to 9.5 s late on Tier 1 and make the audit trail's spacing a
+            // would put it up to 29 s late on Tier 1 and make the audit trail's spacing a
             // function of how fast the patient answered.
             DateTime startedAt = DateTime.UtcNow;
 

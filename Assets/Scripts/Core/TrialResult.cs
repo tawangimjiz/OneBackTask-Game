@@ -25,7 +25,7 @@ namespace OneBack.Core
         /// <summary>
         /// When this trial BEGAN, in UTC. Stamped by TrialRunner at the top of Run(), before the
         /// first card is shown - not when the response window closed, which on Tier 1 would be up
-        /// to 9.5 s later and would make the spacing of an audit trail a function of how fast the
+        /// to 29 s later and would make the spacing of an audit trail a function of how fast the
         /// patient answered. Default(DateTime) means "never recorded", which SessionPayload maps to
         /// a null rather than to year 1.
         /// </summary>
