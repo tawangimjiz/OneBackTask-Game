@@ -550,6 +550,7 @@ namespace OneBack.Presentation
         private Image _portraitImage;
         private TMP_Text _bodyText;
         private Button _advanceButton;
+        private Image _advanceButtonImage;
         private GameObject _advanceIndicator;
         private MascotPortraits _portraits;
 
@@ -568,8 +569,16 @@ namespace OneBack.Presentation
             _portraits = portraits ?? throw new ArgumentNullException(nameof(portraits));
 
             _advanceButton.onClick.AddListener(RequestAdvance);
+            _advanceButtonImage = _advanceButton.GetComponent<Image>();
             _advanceIndicator.SetActive(false);
             _box.SetActive(false);
+
+            // The advance button covers the whole dialogue box, which sits over the same screen
+            // region as the real Yes/No response panel during a trial's prompt phase (discovered
+            // in Task 7's review, when the box was actually placed in the real scene). Its raycast
+            // must stay off outside WaitForAdvance() so it never intercepts taps meant for the
+            // real answer buttons underneath it.
+            SetAdvanceButtonRaycasting(false);
         }
 
         public void Show(DialogueLine line)
@@ -592,11 +601,18 @@ namespace OneBack.Presentation
             _advanceRequested = false;
             _advanceReady = true;
             _advanceIndicator.SetActive(true);
+            SetAdvanceButtonRaycasting(true);
 
             while (!_advanceRequested) yield return null;
 
             _advanceReady = false;
             _advanceIndicator.SetActive(false);
+            SetAdvanceButtonRaycasting(false);
+        }
+
+        private void SetAdvanceButtonRaycasting(bool enabled)
+        {
+            if (_advanceButtonImage != null) _advanceButtonImage.raycastTarget = enabled;
         }
 
         public IEnumerator ShowAndWaitForAdvance(DialogueLine line)
@@ -1107,38 +1123,69 @@ public class PracticeNarratorTests
     [UnityTest]
     public IEnumerator NarrateReferenceThroughPrompt_ShowsLinesInOrder()
     {
+        // NarrateReferenceThroughPrompt yields nested IEnumerators (each a
+        // DialogueController.ShowAndHoldMs call). Unity's test runner flattens nested
+        // yields automatically when IT drives the outer [UnityTest] method, but a raw
+        // routine.MoveNext() called directly by test code does NOT — it only advances
+        // the outer generator to the point where it yields the inner enumerator object,
+        // without running any of the inner enumerator's code. AdvanceOneBeat below drives
+        // both levels by hand so Show() has actually run before each assertion.
         var cfg = TierConfig.ForTier(1);
         var routine = _narrator.NarrateReferenceThroughPrompt(cfg, timeScale: 0.0002f);
 
-        routine.MoveNext();
+        AdvanceOneBeat(routine);
         Assert.AreEqual("Card 1 — take a good look.", _bodyText.text);
 
         yield return new WaitForSecondsRealtime(cfg.ReferenceMs / 1000f * 0.0002f + 0.02f);
-        routine.MoveNext();
+        AdvanceOneBeat(routine);
         Assert.AreEqual("...and away it goes.", _bodyText.text);
 
         yield return new WaitForSecondsRealtime(cfg.BlankMs / 1000f * 0.0002f + 0.02f);
-        routine.MoveNext();
+        AdvanceOneBeat(routine);
         Assert.AreEqual("Here's the next card.\nCompare it to the one you just saw.", _bodyText.text);
 
+        // The 4th line (PracticePrompt) is a direct, un-wrapped _dialogue.Show(...) call
+        // in NarrateReferenceThroughPrompt (no nested ShowAndHoldMs) — a plain MoveNext()
+        // on the outer routine runs it synchronously, no inner pump needed.
         yield return new WaitForSecondsRealtime(cfg.ProbeMs / 1000f * 0.0002f + 0.02f);
         routine.MoveNext();
         Assert.AreEqual("Same as before? Yes or No —\nyou've got ten seconds.", _bodyText.text);
     }
 
-    [TestCase(TrialOutcome.Hit, "That's it — well spotted!")]
-    [TestCase(TrialOutcome.CorrectRejection, "That's it — well spotted!")]
-    [TestCase(TrialOutcome.Miss, "Not quite that time.\nNo worries — look closer next round.")]
-    [TestCase(TrialOutcome.FalseAlarm, "Not quite that time.\nNo worries — look closer next round.")]
-    [TestCase(TrialOutcome.Omission, "Time ran out on that one!\nTry to answer a little quicker.")]
-    [TestCase(TrialOutcome.Anticipation, "Whoa, speedy paws!\nTake a breath and really look first.")]
-    [TestCase(TrialOutcome.Invalidated, "That one got interrupted —\nit doesn't count. Let's move on.")]
-    public IEnumerator ShowFeedback_MapsEachOutcomeToExpectedLine(TrialOutcome outcome, string expectedText)
+    private static void AdvanceOneBeat(IEnumerator routine)
     {
-        var cfg = TierConfig.ForTier(1);
-        yield return _narrator.ShowFeedback(outcome, cfg, timeScale: 0.0002f);
+        routine.MoveNext();
+        (routine.Current as IEnumerator)?.MoveNext();
+    }
 
-        Assert.AreEqual(expectedText, _bodyText.text);
+    [UnityTest]
+    public IEnumerator ShowFeedback_MapsEachOutcomeToExpectedLine()
+    {
+        // An earlier revision of this plan used [TestCase(...)] x7 on this method. That
+        // does NOT work in this project's Unity Test Framework (1.7.0): even with
+        // [UnityTest] present, NUnit's TestCaseAttribute builder still rejects the method
+        // ("Method has non-void return value, but no result is expected") for every
+        // parameterization — [UnityTest] and multiple [TestCase] attributes don't compose
+        // on the same method in this version. Looping over the cases inside a single
+        // [UnityTest] sidesteps the incompatibility entirely and is the standard pattern
+        // for a parameterized coroutine test here.
+        var cfg = TierConfig.ForTier(1);
+        var cases = new (TrialOutcome outcome, string expectedText)[]
+        {
+            (TrialOutcome.Hit, "That's it — well spotted!"),
+            (TrialOutcome.CorrectRejection, "That's it — well spotted!"),
+            (TrialOutcome.Miss, "Not quite that time.\nNo worries — look closer next round."),
+            (TrialOutcome.FalseAlarm, "Not quite that time.\nNo worries — look closer next round."),
+            (TrialOutcome.Omission, "Time ran out on that one!\nTry to answer a little quicker."),
+            (TrialOutcome.Anticipation, "Whoa, speedy paws!\nTake a breath and really look first."),
+            (TrialOutcome.Invalidated, "That one got interrupted —\nit doesn't count. Let's move on."),
+        };
+
+        foreach (var (outcome, expectedText) in cases)
+        {
+            yield return _narrator.ShowFeedback(outcome, cfg, timeScale: 0.0002f);
+            Assert.AreEqual(expectedText, _bodyText.text, $"outcome={outcome}");
+        }
     }
 }
 ```

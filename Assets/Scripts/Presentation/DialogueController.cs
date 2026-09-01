@@ -17,6 +17,7 @@ namespace OneBack.Presentation
         private Image _portraitImage;
         private TMP_Text _bodyText;
         private Button _advanceButton;
+        private Image _advanceButtonImage;
         private GameObject _advanceIndicator;
         private MascotPortraits _portraits;
 
@@ -35,8 +36,15 @@ namespace OneBack.Presentation
             _portraits = portraits ?? throw new ArgumentNullException(nameof(portraits));
 
             _advanceButton.onClick.AddListener(RequestAdvance);
+            _advanceButtonImage = _advanceButton.GetComponent<Image>();
             _advanceIndicator.SetActive(false);
             _box.SetActive(false);
+
+            // The advance button covers the whole dialogue box, which sits over the same screen
+            // region as the real Yes/No response panel during a trial's prompt phase. Its raycast
+            // must stay off outside WaitForAdvance() so it never intercepts taps meant for the real
+            // answer buttons underneath it.
+            SetAdvanceButtonRaycasting(false);
         }
 
         public void Show(DialogueLine line)
@@ -59,11 +67,18 @@ namespace OneBack.Presentation
             _advanceRequested = false;
             _advanceReady = true;
             _advanceIndicator.SetActive(true);
+            SetAdvanceButtonRaycasting(true);
 
             while (!_advanceRequested) yield return null;
 
             _advanceReady = false;
             _advanceIndicator.SetActive(false);
+            SetAdvanceButtonRaycasting(false);
+        }
+
+        private void SetAdvanceButtonRaycasting(bool enabled)
+        {
+            if (_advanceButtonImage != null) _advanceButtonImage.raycastTarget = enabled;
         }
 
         public IEnumerator ShowAndWaitForAdvance(DialogueLine line)
