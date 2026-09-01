@@ -89,6 +89,15 @@ namespace OneBack.Presentation
         [Header("Assets")]
         public CardCatalog Catalog;
 
+        [Header("Dialogue")]
+        public GameObject DialogueBox;
+        public TMP_Text DialogueNameText;
+        public Image DialoguePortraitImage;
+        public TMP_Text DialogueBodyText;
+        public Button DialogueAdvanceButton;
+        public GameObject DialogueAdvanceIndicator;
+        public MascotPortraits Portraits;
+
         /// <summary>
         /// Shows exactly one screen and hides the rest.
         ///

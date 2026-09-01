@@ -37,7 +37,7 @@ namespace OneBack.Presentation.EditorTests
         /// nothing if the class is gutted, and silently skips a field whose type it does not
         /// understand - both of which look like a passing suite.
         /// </summary>
-        private const int ExpectedScreenRefsFieldCount = 29;
+        private const int ExpectedScreenRefsFieldCount = 36;
 
         private Scene _scene;
         private ScreenRefs _refs;
