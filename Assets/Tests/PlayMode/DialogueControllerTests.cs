@@ -18,6 +18,7 @@ public class DialogueControllerTests
     private GameObject _advanceIndicator;
     private MascotPortraits _portraits;
     private DialogueController _controller;
+    private Sprite _sprite;
 
     private sealed class CoroutineHost : MonoBehaviour { }
 
@@ -50,10 +51,9 @@ public class DialogueControllerTests
         _advanceIndicator = new GameObject("AdvanceIndicator");
         _advanceIndicator.transform.SetParent(_box.transform);
 
-        var sprite = Sprite.Create(new Texture2D(1, 1), new Rect(0, 0, 1, 1), Vector2.zero);
-        sprite.name = "Happy_cat";
+        _sprite = Sprite.Create(new Texture2D(1, 1), new Rect(0, 0, 1, 1), Vector2.zero);
         _portraits = ScriptableObject.CreateInstance<MascotPortraits>();
-        _portraits.SetEntriesForTests(new[] { new MascotPortraits.Entry { Key = "Happy_cat", Sprite = sprite } });
+        _portraits.SetEntriesForTests(new[] { new MascotPortraits.Entry { Key = "Happy_cat", Sprite = _sprite } });
 
         _controller = new DialogueController();
         _controller.Bind(_box, _nameText, _portraitImage, _bodyText, _advanceButton, _advanceIndicator, _portraits);
@@ -70,7 +70,7 @@ public class DialogueControllerTests
         Assert.IsTrue(_box.activeSelf);
         Assert.AreEqual("Dobby", _nameText.text);
         Assert.AreEqual("Hi there", _bodyText.text);
-        Assert.AreEqual("Happy_cat", _portraitImage.sprite.name == null ? null : _portraits.Get("Happy_cat").name);
+        Assert.AreSame(_sprite, _portraitImage.sprite);
     }
 
     [Test]
