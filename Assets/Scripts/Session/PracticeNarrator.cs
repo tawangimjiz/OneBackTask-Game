@@ -14,6 +14,17 @@ namespace OneBack.Session
     {
         private readonly DialogueController _dialogue;
 
+        // Q{n}-D deliberately does NOT wait for a tap the way the Guided Tutorial's T-07 does:
+        // TrialRunner's real, spec-6.4 response window starts on its own schedule, entirely
+        // independent of this narration coroutine (SessionController runs the two in parallel and
+        // force-stops this one once the real trial completes - see NarrateReferenceThroughPrompt's
+        // own comment below). A tap-gate would make the patient's measured response time include
+        // however long it took them to notice and dismiss Dobby, which is not decision time. This
+        // fixed, short, non-interactive hold-then-fade costs a small, predictable, non-patient-
+        // dependent amount of screen time instead, then gets out of the way on its own.
+        private const int PromptVisibleMs = 1000;
+        private const int DialogueCloseAnimationMs = 250;
+
         public PracticeNarrator(DialogueController dialogue)
         {
             _dialogue = dialogue ?? throw new ArgumentNullException(nameof(dialogue));
@@ -25,9 +36,10 @@ namespace OneBack.Session
             yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeBlank, cfg.BlankMs, timeScale);
             yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeProbe, cfg.ProbeMs, timeScale);
 
-            _dialogue.Show(MascotDialogueStrings.PracticePrompt);
-            // Holds here indefinitely — the caller (SessionController) stops this coroutine once
-            // the real trial actually completes, since real response time varies per player.
+            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticePrompt, PromptVisibleMs, timeScale);
+            yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, timeScale);
+            // Holds hidden here indefinitely — the caller (SessionController) stops this coroutine
+            // once the real trial actually completes, since real response time varies per player.
         }
 
         public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)

@@ -57,6 +57,14 @@ namespace OneBack.Presentation
         public void Show(DialogueLine line)
         {
             _box.SetActive(true);
+
+            // Not just HideAnimated's own concern: SessionController force-StopCoroutines the
+            // Practice narration the instant the real trial finishes (Task 8/15), which can land
+            // mid-fade and abandon the CanvasGroup at a partial alpha with no cleanup. Every Show()
+            // is "the box is presenting new information now," so it always resets to fully opaque
+            // rather than trusting whatever alpha a previous, possibly-interrupted fade left behind.
+            _boxCanvasGroup.alpha = 1f;
+
             _nameText.text = line.Speaker;
             _bodyText.text = line.Text;
             _portraitImage.sprite = _portraits.Get(line.PortraitKey);
