@@ -27,7 +27,7 @@ namespace OneBack.Presentation
 
         public static DialogueLine TutorialSelfIntro =>
             new DialogueLine(Speaker, "Talk1_cat",
-                "ฉันเป็นแมวผู้เชี่ยวชาญ\nจะมาสอนเล่นเกมจับคู่ไพ่ให้นะ");
+                "ฉันเป็นปรมาจารย์แมว\nจะมาสอนเล่นเกมจับคู่ไพ่ให้นะ");
 
         public static DialogueLine TutorialLeadIn =>
             new DialogueLine(Speaker, "Talk2_cat", "มาลองทำตัวอย่างจริงกันก่อนนะ");
