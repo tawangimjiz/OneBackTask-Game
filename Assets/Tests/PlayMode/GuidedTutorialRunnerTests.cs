@@ -133,8 +133,8 @@ namespace OneBack.Tests
             _yesPress.RaisePressedForTests(); // answering Yes when isMatch=true is correct
             yield return null;
 
-            Tap(); yield return null; // "That's it — you've got it!"
-            Tap(); yield return null; // "Ready? Four cards — let's go!"
+            Tap(); yield return null; // TutorialCorrect
+            Tap(); yield return null; // TutorialReady
             yield return null;
 
             Assert.IsTrue(completed);
@@ -179,7 +179,7 @@ namespace OneBack.Tests
             _yesPress.RaisePressedForTests(); // wrong: mismatch pair, correct answer was No
             yield return null;
 
-            Tap(); yield return null; // "Not quite — let's try that again..."
+            Tap(); yield return null; // TutorialWrong
             Tap(); yield return null; // first card (attempt 2, fresh pair)
             yield return new WaitForSecondsRealtime(0.05f);
             Tap(); yield return null; // second card (attempt 2)
@@ -187,8 +187,8 @@ namespace OneBack.Tests
             _yesPress.RaisePressedForTests(); // correct this time: match pair
             yield return null;
 
-            Tap(); yield return null; // "That's it — you've got it!"
-            Tap(); yield return null; // "Ready? Four cards — let's go!"
+            Tap(); yield return null; // TutorialCorrect
+            Tap(); yield return null; // TutorialReady
             yield return null;
 
             Assert.IsTrue(completed, "should eventually complete after a redraw");

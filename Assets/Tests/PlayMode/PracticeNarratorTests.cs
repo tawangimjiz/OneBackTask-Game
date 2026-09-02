@@ -78,19 +78,19 @@ public class PracticeNarratorTests
         var routine = _narrator.NarrateReferenceThroughPrompt(cfg, timeScale: 0.0002f);
 
         AdvanceOneBeat(routine);
-        Assert.AreEqual("Card 1 — take a good look.", _bodyText.text);
+        Assert.AreEqual(MascotDialogueStrings.PracticeReference.Text, _bodyText.text);
 
         yield return new WaitForSecondsRealtime(cfg.ReferenceMs / 1000f * 0.0002f + 0.02f);
         AdvanceOneBeat(routine);
-        Assert.AreEqual("...and away it goes.", _bodyText.text);
+        Assert.AreEqual(MascotDialogueStrings.PracticeBlank.Text, _bodyText.text);
 
         yield return new WaitForSecondsRealtime(cfg.BlankMs / 1000f * 0.0002f + 0.02f);
         AdvanceOneBeat(routine);
-        Assert.AreEqual("Here's the next card.\nCompare it to the one you just saw.", _bodyText.text);
+        Assert.AreEqual(MascotDialogueStrings.PracticeProbe.Text, _bodyText.text);
 
         yield return new WaitForSecondsRealtime(cfg.ProbeMs / 1000f * 0.0002f + 0.02f);
         routine.MoveNext();
-        Assert.AreEqual("Same as before? Yes or No —\nyou've got ten seconds.", _bodyText.text);
+        Assert.AreEqual(MascotDialogueStrings.PracticePrompt.Text, _bodyText.text);
     }
 
     // [UnityTest] combined with multiple [TestCase] attributes does not compose in this project's
@@ -103,13 +103,13 @@ public class PracticeNarratorTests
         var cfg = TierConfig.ForTier(1);
         var cases = new (TrialOutcome outcome, string expectedText)[]
         {
-            (TrialOutcome.Hit, "That's it — well spotted!"),
-            (TrialOutcome.CorrectRejection, "That's it — well spotted!"),
-            (TrialOutcome.Miss, "Not quite that time.\nNo worries — look closer next round."),
-            (TrialOutcome.FalseAlarm, "Not quite that time.\nNo worries — look closer next round."),
-            (TrialOutcome.Omission, "Time ran out on that one!\nTry to answer a little quicker."),
-            (TrialOutcome.Anticipation, "Whoa, speedy paws!\nTake a breath and really look first."),
-            (TrialOutcome.Invalidated, "That one got interrupted —\nit doesn't count. Let's move on."),
+            (TrialOutcome.Hit, MascotDialogueStrings.FeedbackHit.Text),
+            (TrialOutcome.CorrectRejection, MascotDialogueStrings.FeedbackHit.Text),
+            (TrialOutcome.Miss, MascotDialogueStrings.FeedbackMiss.Text),
+            (TrialOutcome.FalseAlarm, MascotDialogueStrings.FeedbackMiss.Text),
+            (TrialOutcome.Omission, MascotDialogueStrings.FeedbackSlow.Text),
+            (TrialOutcome.Anticipation, MascotDialogueStrings.FeedbackFast.Text),
+            (TrialOutcome.Invalidated, MascotDialogueStrings.FeedbackSkip.Text),
         };
 
         foreach (var (outcome, expectedText) in cases)

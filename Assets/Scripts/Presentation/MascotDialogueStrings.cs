@@ -1,97 +1,109 @@
 namespace OneBack.Presentation
 {
     /// <summary>
-    /// English-draft dialogue lines for the guided-tutorial mascot. Deliberately separate from
-    /// Strings.cs: this copy is not yet localized, so it is not subject to StringsTests'
-    /// Thai-glyph/UTF-8/line-width assertions, which test Strings.cs specifically.
+    /// Thai dialogue lines for the guided-tutorial mascot. See docs/practice-tutorial-script.md
+    /// for the English design draft these were translated from, and spec section 8.7 for the
+    /// rest of the patient-facing copy.
+    ///
+    /// Speaker is transliterated to Thai script ("ดอบบี้") rather than kept as the Latin "Dobby"
+    /// the script draft used: every other patient-facing string in this instrument is Thai-only
+    /// (see Strings.cs), and this would otherwise be the one piece of Latin script an MCI patient
+    /// who cannot read English encounters. This is a translation-time judgment call, not a design
+    /// decision handed down by the script draft, and can be reverted.
+    ///
+    /// NOT YET REVIEWED by a native speaker or the clinical lead - see structure.md open item 2.
+    /// Line-width and glyph-coverage against the shipped Sarabun font asset are machine-checked
+    /// by MascotDialogueStringsTests (mirroring StringsTests' checks on Strings.cs), but neither
+    /// test can judge whether the Thai reads naturally or leaks anything spec 8.5 forbids
+    /// (naming the reference card, hinting at the lure schedule) - that needs a human.
     /// </summary>
     public static class MascotDialogueStrings
     {
-        public const string Speaker = "Dobby";
+        public const string Speaker = "ดอบบี้";
 
         // Guided Tutorial (T-01..T-09)
         public static DialogueLine TutorialGreeting =>
-            new DialogueLine(Speaker, "Greeting_cat", "Hiya! I'm Dobby.");
+            new DialogueLine(Speaker, "Greeting_cat", "หวัดดี! ฉันชื่อดอบบี้");
 
         public static DialogueLine TutorialSelfIntro =>
             new DialogueLine(Speaker, "Talk1_cat",
-                "I'm a cat master, who will teach\nyou to play the one-back task game.");
+                "ฉันเป็นแมวผู้เชี่ยวชาญ\nจะมาสอนเล่นเกมจับคู่ไพ่ให้นะ");
 
         public static DialogueLine TutorialLeadIn =>
-            new DialogueLine(Speaker, "Talk2_cat", "Let's learn with one real example first.");
+            new DialogueLine(Speaker, "Talk2_cat", "มาลองทำตัวอย่างจริงกันก่อนนะ");
 
         public static DialogueLine TutorialFirstCard =>
             new DialogueLine(Speaker, "Spell_cat",
-                "Careful — the first card flips face\ndown before I ask. Answer from memory.");
+                "ระวังนะ ไพ่ใบแรกจะคว่ำลง\nก่อนที่ฉันจะถาม ให้ตอบจากความจำ");
 
         public static DialogueLine TutorialGap =>
-            new DialogueLine(Speaker, "Ball_cat", "...and away it goes.");
+            new DialogueLine(Speaker, "Ball_cat", "…และไพ่ก็หายไปแล้ว");
 
         public static DialogueLine TutorialSecondCard =>
             new DialogueLine(Speaker, "Spell_cat",
-                "The second card is coming.\nYou need to realize: is it the same?");
+                "ไพ่ใบที่สองกำลังจะมา\nลองสังเกตดูว่าเหมือนกันไหม");
 
         public static DialogueLine TutorialQuestion =>
             new DialogueLine(Speaker, "Question_cat",
-                "Tap Yes (ใช่) if they matched, No\n(ไม่ใช่) if not. Nothing's scored yet.");
+                "ถ้าไพ่เหมือนกันให้แตะ ใช่\nถ้าไม่เหมือนแตะ ไม่ใช่ ยังไม่นับคะแนนนะ");
 
         public static DialogueLine TutorialCorrect =>
-            new DialogueLine(Speaker, "Happy_cat", "That's it — you've got it!");
+            new DialogueLine(Speaker, "Happy_cat", "เก่งมาก เข้าใจแล้วนะ!");
 
         public static DialogueLine TutorialWrong =>
             new DialogueLine(Speaker, "Sad_cat",
-                "Not quite — let's try that again\nwith a fresh pair.");
+                "ยังไม่ใช่นะ ลองใหม่อีกครั้ง\nด้วยไพ่คู่ใหม่กัน");
 
         public static DialogueLine TutorialReady =>
-            new DialogueLine(Speaker, "Ball_cat", "Ready? Four cards — let's go!");
+            new DialogueLine(Speaker, "Ball_cat", "พร้อมหรือยัง? มีไพ่สี่ใบ ไปกันเลย!");
 
         // Real practice trials (Q{n}-A..D)
         public static DialogueLine PracticeReference =>
-            new DialogueLine(Speaker, "Talk1_cat", "Card 1 — take a good look.");
+            new DialogueLine(Speaker, "Talk1_cat", "ไพ่ใบที่ 1 ดูให้ดีนะ");
 
         public static DialogueLine PracticeBlank =>
-            new DialogueLine(Speaker, "Talk2_cat", "...and away it goes.");
+            new DialogueLine(Speaker, "Talk2_cat", "…และไพ่ก็หายไปแล้ว");
 
         public static DialogueLine PracticeProbe =>
             new DialogueLine(Speaker, "Talk1_cat",
-                "Here's the next card.\nCompare it to the one you just saw.");
+                "นี่คือไพ่ใบต่อไป\nลองเทียบกับใบที่เพิ่งเห็นดูนะ");
 
         public static DialogueLine PracticePrompt =>
             new DialogueLine(Speaker, "Question_cat",
-                "Same as before? Yes or No —\nyou've got ten seconds.");
+                "เหมือนเดิมไหม? ใช่ หรือ ไม่ใช่\nมีเวลาสิบวินาทีนะ");
 
         // Feedback Bank
         public static DialogueLine FeedbackHit =>
-            new DialogueLine(Speaker, "Happy_cat", "That's it — well spotted!");
+            new DialogueLine(Speaker, "Happy_cat", "ถูกต้อง สังเกตเก่งมาก!");
 
         public static DialogueLine FeedbackMiss =>
             new DialogueLine(Speaker, "Sad_cat",
-                "Not quite that time.\nNo worries — look closer next round.");
+                "ครั้งนี้ยังไม่ถูกนะ\nไม่เป็นไร รอบหน้าลองดูให้ดีขึ้น");
 
         public static DialogueLine FeedbackSlow =>
             new DialogueLine(Speaker, "Talk2_cat",
-                "Time ran out on that one!\nTry to answer a little quicker.");
+                "หมดเวลาไปแล้ว!\nลองตอบให้เร็วขึ้นอีกนิดนะ");
 
         public static DialogueLine FeedbackFast =>
             new DialogueLine(Speaker, "Talk1_cat",
-                "Whoa, speedy paws!\nTake a breath and really look first.");
+                "โอ้ ไวจังเลย!\nลองหายใจลึกๆ แล้วดูให้ดีก่อนนะ");
 
         public static DialogueLine FeedbackSkip =>
             new DialogueLine(Speaker, "Ball_cat",
-                "That one got interrupted —\nit doesn't count. Let's move on.");
+                "ข้อนี้ถูกขัดจังหวะไป\nไม่นับคะแนน ไปข้อต่อไปกันนะ");
 
         // Closing (C-01..C-04)
         public static DialogueLine ClosingPraise =>
-            new DialogueLine(Speaker, "Happy_cat", "Nice work — practice done!");
+            new DialogueLine(Speaker, "Happy_cat", "เก่งมาก ฝึกซ้อมเสร็จแล้ว!");
 
         public static DialogueLine ClosingEncouragement =>
-            new DialogueLine(Speaker, "Talk1_cat", "You've got the hang of it now.");
+            new DialogueLine(Speaker, "Talk1_cat", "ตอนนี้เข้าใจวิธีเล่นแล้วนะ");
 
         public static DialogueLine ClosingWhatsNext =>
             new DialogueLine(Speaker, "Talk2_cat",
-                "Next up: twenty real cards —\nand this time, your score counts.");
+                "ต่อไปคือไพ่จริงยี่สิบใบ\nครั้งนี้คะแนนของจริงนะ");
 
         public static DialogueLine ClosingReady =>
-            new DialogueLine(Speaker, "Question_cat", "Ready?");
+            new DialogueLine(Speaker, "Question_cat", "พร้อมหรือยัง?");
     }
 }
