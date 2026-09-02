@@ -110,6 +110,18 @@ namespace OneBack.Tests
 
         private void Tap() => _advanceButton.onClick.Invoke();
 
+        // WaitForAdvance() no longer returns the instant a tap is detected: it first plays the
+        // indicator's real-time "settle down" animation (DialogueController.SettleIndicatorDown,
+        // SettleDurationSeconds = 0.12f, deliberately NOT scaled by runner.TimeScale - see that
+        // class's own comment on why). A single yield return null (~one frame) is no longer enough
+        // for the runner coroutine to actually reach the next beat; every advance-tap needs to wait
+        // this out instead.
+        private IEnumerator TapAndSettle()
+        {
+            Tap();
+            yield return new WaitForSecondsRealtime(0.15f);
+        }
+
         [UnityTest]
         public IEnumerator Run_CorrectFirstAnswer_CompletesAndHidesDialogue()
         {
@@ -123,13 +135,13 @@ namespace OneBack.Tests
             _host.StartCoroutine(RunThenFlag());
             yield return null;
 
-            Tap(); yield return null; // greeting
-            Tap(); yield return null; // self-intro
-            Tap(); yield return null; // lead-in
-            Tap(); yield return null; // first card
+            yield return TapAndSettle(); // greeting
+            yield return TapAndSettle(); // self-intro
+            yield return TapAndSettle(); // lead-in
+            yield return TapAndSettle(); // first card
             yield return new WaitForSecondsRealtime(0.05f); // 2000ms * 0.001 scale, plus margin
-            Tap(); yield return null; // second card
-            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return TapAndSettle(); // second card
+            yield return TapAndSettle(); // TutorialQuestion (T-07 is tap-gated too)
             yield return new WaitForSecondsRealtime(0.05f); // box fade-out (DialogueCloseAnimationMs
                                                               // * 0.001 scale) before the response
                                                               // panel opens, plus margin
@@ -137,8 +149,8 @@ namespace OneBack.Tests
             _yesPress.RaisePressedForTests(); // answering Yes when isMatch=true is correct
             yield return null;
 
-            Tap(); yield return null; // TutorialCorrect
-            Tap(); yield return null; // TutorialReady
+            yield return TapAndSettle(); // TutorialCorrect
+            yield return TapAndSettle(); // TutorialReady
             yield return null;
 
             Assert.IsTrue(completed);
@@ -173,30 +185,30 @@ namespace OneBack.Tests
             _host.StartCoroutine(RunThenFlag());
             yield return null;
 
-            Tap(); yield return null; // greeting
-            Tap(); yield return null; // self-intro
-            Tap(); yield return null; // lead-in
-            Tap(); yield return null; // first card (attempt 1)
+            yield return TapAndSettle(); // greeting
+            yield return TapAndSettle(); // self-intro
+            yield return TapAndSettle(); // lead-in
+            yield return TapAndSettle(); // first card (attempt 1)
             yield return new WaitForSecondsRealtime(0.05f);
-            Tap(); yield return null; // second card (attempt 1)
-            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return TapAndSettle(); // second card (attempt 1)
+            yield return TapAndSettle(); // TutorialQuestion (T-07 is tap-gated too)
             yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response panel opens
 
             _yesPress.RaisePressedForTests(); // wrong: mismatch pair, correct answer was No
             yield return null;
 
-            Tap(); yield return null; // TutorialWrong
-            Tap(); yield return null; // first card (attempt 2, fresh pair)
+            yield return TapAndSettle(); // TutorialWrong
+            yield return TapAndSettle(); // first card (attempt 2, fresh pair)
             yield return new WaitForSecondsRealtime(0.05f);
-            Tap(); yield return null; // second card (attempt 2)
-            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return TapAndSettle(); // second card (attempt 2)
+            yield return TapAndSettle(); // TutorialQuestion (T-07 is tap-gated too)
             yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response panel opens
 
             _yesPress.RaisePressedForTests(); // correct this time: match pair
             yield return null;
 
-            Tap(); yield return null; // TutorialCorrect
-            Tap(); yield return null; // TutorialReady
+            yield return TapAndSettle(); // TutorialCorrect
+            yield return TapAndSettle(); // TutorialReady
             yield return null;
 
             Assert.IsTrue(completed, "should eventually complete after a redraw");

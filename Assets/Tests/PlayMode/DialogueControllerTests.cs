@@ -121,7 +121,10 @@ public class DialogueControllerTests
         Assert.IsFalse(completed, "should still be waiting before the tap");
 
         _advanceButton.onClick.Invoke();
-        yield return null;
+        // WaitForAdvance() no longer returns the instant the tap is detected: it first plays the
+        // indicator's real-time "settle down" animation (DialogueController.SettleIndicatorDown,
+        // SettleDurationSeconds), so this needs to wait that out rather than a single frame.
+        yield return new WaitForSecondsRealtime(0.2f);
 
         Assert.IsTrue(completed, "should have advanced after the tap");
 

@@ -19,11 +19,23 @@ namespace OneBack.Presentation
         private Button _advanceButton;
         private Image _advanceButtonImage;
         private GameObject _advanceIndicator;
+        private RectTransform _advanceIndicatorRect;
+        private Vector2 _advanceIndicatorRestPosition;
         private MascotPortraits _portraits;
         private CanvasGroup _boxCanvasGroup;
 
         private bool _advanceReady;
         private bool _advanceRequested;
+
+        // Idle bob while waiting for a tap, and the tap's own "land" animation - both real-time
+        // (Time.unscaledDeltaTime), not scaled by any caller's TimeScale: this is a fixed, small
+        // amount of screen-space motion with no clinical timing meaning, unlike HideAnimated (which
+        // fixes a real answer-buttons-covered defect) or ShowAndHoldMs (which stands in for a real
+        // trial phase duration). PlayMode tests that simulate taps already tolerate real time
+        // elsewhere in this class; this adds well under a second across a whole run.
+        private const float BobAmplitude = 8f;
+        private const float BobPeriodSeconds = 1.2f;
+        private const float SettleDurationSeconds = 0.12f;
 
         public void Bind(GameObject box, TMP_Text nameText, Image portraitImage, TMP_Text bodyText,
                           Button advanceButton, GameObject advanceIndicator, MascotPortraits portraits)
@@ -38,6 +50,10 @@ namespace OneBack.Presentation
 
             _advanceButton.onClick.AddListener(RequestAdvance);
             _advanceButtonImage = _advanceButton.GetComponent<Image>();
+            _advanceIndicatorRect = _advanceIndicator.GetComponent<RectTransform>();
+            _advanceIndicatorRestPosition = _advanceIndicatorRect != null
+                ? _advanceIndicatorRect.anchoredPosition
+                : Vector2.zero;
             _advanceIndicator.SetActive(false);
             _box.SetActive(false);
 
@@ -110,11 +126,47 @@ namespace OneBack.Presentation
             _advanceIndicator.SetActive(true);
             SetAdvanceButtonRaycasting(true);
 
-            while (!_advanceRequested) yield return null;
+            float elapsed = 0f;
+            while (!_advanceRequested)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                SetIndicatorOffset(Mathf.Sin(elapsed * (2f * Mathf.PI / BobPeriodSeconds)) * BobAmplitude);
+                yield return null;
+            }
+
+            // The tap lands the indicator at the BOTTOM of its bob range rather than cutting it off
+            // wherever it happened to be mid-bob - a confirmed tap should read as a deliberate
+            // "pressed down," not an arbitrary freeze-frame.
+            yield return SettleIndicatorDown();
 
             _advanceReady = false;
             _advanceIndicator.SetActive(false);
             SetAdvanceButtonRaycasting(false);
+            SetIndicatorOffset(0f);
+        }
+
+        private IEnumerator SettleIndicatorDown()
+        {
+            if (_advanceIndicatorRect == null) yield break;
+
+            float start = _advanceIndicatorRect.anchoredPosition.y - _advanceIndicatorRestPosition.y;
+            float elapsed = 0f;
+            while (elapsed < SettleDurationSeconds)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / SettleDurationSeconds);
+                SetIndicatorOffset(Mathf.Lerp(start, -BobAmplitude, t));
+                yield return null;
+            }
+
+            SetIndicatorOffset(-BobAmplitude);
+        }
+
+        private void SetIndicatorOffset(float yOffset)
+        {
+            if (_advanceIndicatorRect == null) return;
+            _advanceIndicatorRect.anchoredPosition =
+                _advanceIndicatorRestPosition + new Vector2(0f, yOffset);
         }
 
         private void SetAdvanceButtonRaycasting(bool enabled)
