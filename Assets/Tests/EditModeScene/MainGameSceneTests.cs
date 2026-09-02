@@ -503,6 +503,48 @@ namespace OneBack.Presentation.EditorTests
             Assert.IsTrue(scenes[0].enabled, "MainGame.unity is registered but disabled.");
         }
 
+        // ---- dialogue box raycasting -------------------------------------------
+
+        /// <summary>
+        /// The dialogue box sits over the same screen region as the real Yes/No answer buttons
+        /// during a trial's prompt phase (spec: the box occupies the bottom ~28% band; ResponsePanel
+        /// lives inside that band too). DialogueController gates DialogueAdvanceButton's own
+        /// raycastTarget at runtime (on only while actually waiting for an advance tap) - but that
+        /// mechanism only protects the one graphic it toggles. Every OTHER graphic under the box
+        /// (its background, the name plate and its label, the portrait, the body text, the advance
+        /// indicator) defaults to raycastTarget=true the moment an Image or TMP_Text component is
+        /// added, and a later sibling wins the hit test over ResponsePanel - so any one of them left
+        /// on silently swallows every tap meant for the real answer buttons, hanging the Guided
+        /// Tutorial's answer step forever (it has no timeout by design). This pins the contract the
+        /// scene must uphold: DialogueAdvanceButton's own Image is the ONLY raycast target anywhere
+        /// under DialogueBox.
+        /// </summary>
+        [Test]
+        public void OnlyTheAdvanceButtonRaycastsAnywhereUnderTheDialogueBox()
+        {
+            Assert.IsNotNull(_refs.DialogueBox, "ScreenRefs.DialogueBox is not wired.");
+            Assert.IsNotNull(_refs.DialogueAdvanceButton, "ScreenRefs.DialogueAdvanceButton is not wired.");
+
+            var advanceButtonGraphic = _refs.DialogueAdvanceButton.GetComponent<Graphic>();
+            Assert.IsNotNull(advanceButtonGraphic,
+                "DialogueAdvanceButton has no Graphic component to serve as its raycast target.");
+
+            var graphics = _refs.DialogueBox.GetComponentsInChildren<Graphic>(includeInactive: true);
+            Assert.That(graphics.Length, Is.GreaterThan(1),
+                "Expected several graphics under DialogueBox (background, name plate, portrait, " +
+                "body text, indicator, advance button) - found too few to be a meaningful check.");
+
+            foreach (var graphic in graphics)
+            {
+                bool isTheAdvanceButton = graphic == advanceButtonGraphic;
+                Assert.AreEqual(isTheAdvanceButton, graphic.raycastTarget,
+                    $"{Path(graphic.transform)}: raycastTarget should be " +
+                    $"{(isTheAdvanceButton ? "true (this IS the advance button)" : "false")}, " +
+                    $"was {graphic.raycastTarget}. A stray raycast target here can silently " +
+                    "swallow every tap meant for the real Yes/No answer buttons underneath.");
+            }
+        }
+
         private static string Path(Transform t)
         {
             var parts = new List<string>();

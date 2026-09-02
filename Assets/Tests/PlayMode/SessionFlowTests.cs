@@ -74,6 +74,15 @@ namespace OneBack.Tests
             // Left ARMED between fixtures, which is the production default. A stale suppression
             // would silently disarm the thing B1 exists to guarantee.
             SessionController.SuppressAutoStartForTests = false;
+
+            // Unconditional, not a try/finally in the one test that flips this: a `yield return
+            // someEnumerator` that throws deep inside the child is driven by Unity's own coroutine
+            // engine, not by a nested call within this method's state machine, so an exception
+            // there does NOT unwind through a try/finally wrapped around that yield - it skips the
+            // finally entirely and leaves the flag stuck false, hanging every test that runs after
+            // it. A [TearDown] runs regardless of how the test coroutine ended, so it is the only
+            // place this reset is actually reliable.
+            SessionController.SkipGuidedTutorialForTests = true;
         }
 
         // ---------------------------------------------------------------- helpers
@@ -923,6 +932,12 @@ namespace OneBack.Tests
         /// of this test GREEN. It was named for a guard it could not see. The controller still calls
         /// ClosePromptSurface as belt and braces - see the comment there - but this test does not
         /// claim to cover it, and deleting it will not turn this red.
+        ///
+        /// This test's helpers never simulate a dialogue-advance tap, so it only reaches Instructions
+        /// -> Practice at all because SessionController.SkipGuidedTutorialForTests defaults true here
+        /// (see its doc comment). That is a real, load-bearing coupling, not an implementation detail
+        /// - if that default ever flips, this test needs to drive the tutorial or set the flag itself,
+        /// not silently start hanging.
         /// </summary>
         [UnityTest]
         public IEnumerator TheResponsePanelIsNeverRaycastLiveOnAVisibleTrialScreenBeforeAPrompt()
@@ -953,6 +968,85 @@ namespace OneBack.Tests
             }
 
             Assert.IsTrue(sawTheTrialScreen, "the trial screen was never seen; this test was vacuous");
+        }
+
+        /// <summary>
+        /// The companion to the raycastTarget-flag check in MainGameSceneTests
+        /// (OnlyTheAdvanceButtonRaycastsAnywhereUnderTheDialogueBox) - that test pins the flags this
+        /// one exercises the actual GraphicRaycaster against, through the real Guided Tutorial, in a
+        /// live scene. Neither test alone would have caught the bug this guards: a flag check misses
+        /// a raycast-ordering regression that doesn't touch raycastTarget at all, and driving input
+        /// via ExecuteEvents.Execute (as Click() above does) or RaisePressedForTests targets a
+        /// GameObject directly - it never asks "what does the GraphicRaycaster actually hit at this
+        /// screen point", which is exactly how the DialogueBox's background/name plate/portrait/body
+        /// text/indicator silently swallowed every tap meant for the real Yes/No buttons while every
+        /// other test in this project kept passing.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ARealRaycastAtTheYesButtonDuringTheGuidedTutorialHitsTheYesButton()
+        {
+            // Restored unconditionally in RestoreTheAutoStart - see the comment there for why this
+            // is not a try/finally around the yields below.
+            SessionController.SkipGuidedTutorialForTests = false;
+
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen");
+            ReleaseGateIfOpen();
+
+            yield return WaitUntil(() => _refs.DialogueBox.activeSelf,
+                "the Guided Tutorial's dialogue box to appear");
+
+            // T-01, T-02, T-03 (three plain advance taps), T-04 (first card), then the 2s*Scale gap
+            // beat, then T-06 (second card) -> lands on T-07, the real Yes/No prompt. Each tap here
+            // waits for the body text to equal that beat's exact string rather than polling
+            // DialogueAdvanceIndicator.activeSelf: Unity's coroutine engine can flatten a
+            // WaitForAdvance() finishing and the next beat's WaitForAdvance() starting into the same
+            // Update, so a boolean ready/consumed handshake can be missed entirely by a test
+            // coroutine that only samples once per frame. Show() sets a NEW distinct string per beat
+            // synchronously before WaitForAdvance() begins, so text equality is monotonic and cannot
+            // be silently skipped the way a toggling boolean can. The gap beat (TutorialGap) is
+            // time-gated, not tap-gated, so it is not in this list - waiting for the next tap's text
+            // (SecondCard) naturally waits out the gap first.
+            string[] tapBeats =
+            {
+                MascotDialogueStrings.TutorialGreeting.Text,
+                MascotDialogueStrings.TutorialSelfIntro.Text,
+                MascotDialogueStrings.TutorialLeadIn.Text,
+                MascotDialogueStrings.TutorialFirstCard.Text,
+                MascotDialogueStrings.TutorialSecondCard.Text,
+            };
+            for (int i = 0; i < tapBeats.Length; i++)
+            {
+                string expected = tapBeats[i];
+                yield return WaitUntil(() => _refs.DialogueBodyText.text == expected,
+                    $"beat {i + 1} to be shown for tap {i + 1}");
+                Click(_refs.DialogueAdvanceButton);
+            }
+            yield return WaitUntil(() => _refs.ResponsePanel.blocksRaycasts,
+                "the tutorial's answer prompt to open the response panel");
+
+            var raycaster = _refs.YesButton.GetComponentInParent<GraphicRaycaster>();
+            Assert.IsNotNull(raycaster, "no GraphicRaycaster above YesButton in the real scene");
+
+            var eventData = new PointerEventData(EventSystem.current)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(null, _refs.YesButton.transform.position),
+            };
+            var hits = new List<RaycastResult>();
+            raycaster.Raycast(eventData, hits);
+
+            Assert.That(hits, Is.Not.Empty,
+                "nothing was hit at YesButton's screen position during the tutorial's prompt");
+            Assert.AreEqual(_refs.YesButton.gameObject, hits[0].gameObject,
+                $"the topmost real raycast hit at YesButton's position was " +
+                $"'{hits[0].gameObject.name}', not YesButton itself - something in the dialogue " +
+                "box is occluding the real answer button from actual pointer input.");
+
+            // Let the coroutine finish rather than leaving BeginSession running past the test.
+            _refs.YesPress.RaisePressedForTests();
         }
 
         // ------------------------------------------------------------------ spec 9.3: the asset gate

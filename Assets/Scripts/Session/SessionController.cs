@@ -338,6 +338,14 @@ namespace OneBack.Session
             yield return WaitForGate();
 
             _refs.Show(_refs.TrialScreen);
+
+            // Labelled here, not just in RunBlock below: the Guided Tutorial's T-07 beat asks the
+            // patient to tap Yes/No before RunBlock ever runs, and the two buttons ship blank in
+            // the saved scene (populated at runtime). RunBlock's own SetButtonLabel calls are left
+            // in place and are simply redundant once practice starts.
+            SetButtonLabel(_refs.YesButton, Strings.Yes);
+            SetButtonLabel(_refs.NoButton, Strings.No);
+
 #if UNITY_INCLUDE_TESTS
             if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
 #else
@@ -414,7 +422,10 @@ namespace OneBack.Session
                 _refs.Portraits);
 
             _tutorial = new GuidedTutorialRunner(_dialogue, CardView, _context.Config.DeckSize,
-                _refs.YesPress, _refs.NoPress, _refs.ResponsePanel, _rng.Next);
+                _refs.YesPress, _refs.NoPress, _refs.ResponsePanel, _rng.Next)
+            {
+                TimeScale = _timeScale,
+            };
 
             _narrator = new PracticeNarrator(_dialogue);
         }
@@ -531,16 +542,25 @@ namespace OneBack.Session
 
                 if (practice && result != null)
                 {
+                    // Dobby's reaction starts immediately (not sequentially after the coaching
+                    // beat below) and runs CONCURRENTLY with it, for two reasons: (1) without this,
+                    // the dialogue box keeps showing the stale "Same as before?" prompt line all the
+                    // way through TrialRunner's own feedback phase and this coaching beat, so
+                    // Dobby's reaction would arrive visibly after the fact; (2) sequencing three
+                    // FeedbackMs-length beats back to back (TrialRunner's own, this coaching beat,
+                    // and ShowFeedback) would add a full extra FeedbackMs to every practice trial.
+                    // Both beats are exactly FeedbackMs long, so they finish together; StopCoroutine
+                    // below is defensive symmetry with the `narration` coroutine above, not a fix
+                    // for an observed leak.
+                    var feedback = StartCoroutine(_narrator.ShowFeedback(result.Outcome, _context.Config, _timeScale));
+
                     _refs.FeedbackText.text = Strings.PracticeCoaching(
                         result.Outcome, _refs.Catalog.GetName(result.Plan.ReferenceCardIndex));
                     yield return new WaitForSecondsRealtime(
                         _context.Config.FeedbackMs / 1000f * _timeScale);
                     _refs.FeedbackText.text = string.Empty;
-                }
 
-                if (practice && result != null)
-                {
-                    yield return _narrator.ShowFeedback(result.Outcome, _context.Config, _timeScale);
+                    StopCoroutine(feedback);
                 }
 
                 // Spec 9.3 asks for four things and this is the third and fourth: PAUSE, and resume
@@ -751,6 +771,12 @@ namespace OneBack.Session
         {
             if (visible) return;
             if (_sessionEnded) return;
+
+            // A blur during the Guided Tutorial (CurrentPhase is still Instructions there - see
+            // RunSession) falls through every branch below and is deliberately ignored: nothing is
+            // scored during the tutorial, and unlike TrialRunner, GuidedTutorialRunner has no
+            // pause/resume awareness to invalidate or resume into. This is a decision, not an
+            // accident of phase ordering - see SessionFlowTests.
 
             // Checked BEFORE Runner.IsTrialInFlight and the Practice/Scored branch below.
             // Priming runs INSIDE a Practice or Scored phase but before any trial has been asked

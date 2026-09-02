@@ -45,9 +45,11 @@ namespace OneBack.Session
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn);
 
+            int? previousReference = null;
             while (true)
             {
-                var (referenceIndex, probeIndex, isMatch) = DrawDemoPair();
+                var (referenceIndex, probeIndex, isMatch) = DrawDemoPair(previousReference);
+                previousReference = referenceIndex;
 
                 _cardView.ShowCard(referenceIndex);
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard);
@@ -80,9 +82,17 @@ namespace OneBack.Session
             _dialogue.Hide();
         }
 
-        private (int reference, int probe, bool isMatch) DrawDemoPair()
+        // excludeReference is the previous attempt's reference card, or null on the first attempt.
+        // A retry must draw a genuinely fresh pair -- see docs/practice-tutorial-script.md's
+        // [^retry-pair] footnote -- so the reference alone is excluded here rather than the whole
+        // prior pair: excluding it is sufficient to guarantee "not the same pair repeated", since
+        // the probe is independently drawn (and independently excluded from equalling whichever
+        // reference this call picks) right below.
+        private (int reference, int probe, bool isMatch) DrawDemoPair(int? excludeReference)
         {
-            int reference = _nextInt(_deckSize);
+            int reference = excludeReference.HasValue
+                ? DrawDifferentIndex(excludeReference.Value)
+                : _nextInt(_deckSize);
             bool isMatch = _nextInt(2) == 0;
             int probe = isMatch ? reference : DrawDifferentIndex(reference);
             return (reference, probe, isMatch);
