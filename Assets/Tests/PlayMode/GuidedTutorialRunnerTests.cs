@@ -129,6 +129,10 @@ namespace OneBack.Tests
             Tap(); yield return null; // first card
             yield return new WaitForSecondsRealtime(0.05f); // 2000ms * 0.001 scale, plus margin
             Tap(); yield return null; // second card
+            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out (DialogueCloseAnimationMs
+                                                              // * 0.001 scale) before the response
+                                                              // panel opens, plus margin
 
             _yesPress.RaisePressedForTests(); // answering Yes when isMatch=true is correct
             yield return null;
@@ -175,6 +179,8 @@ namespace OneBack.Tests
             Tap(); yield return null; // first card (attempt 1)
             yield return new WaitForSecondsRealtime(0.05f);
             Tap(); yield return null; // second card (attempt 1)
+            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response panel opens
 
             _yesPress.RaisePressedForTests(); // wrong: mismatch pair, correct answer was No
             yield return null;
@@ -183,6 +189,8 @@ namespace OneBack.Tests
             Tap(); yield return null; // first card (attempt 2, fresh pair)
             yield return new WaitForSecondsRealtime(0.05f);
             Tap(); yield return null; // second card (attempt 2)
+            Tap(); yield return null; // TutorialQuestion (T-07 is tap-gated too)
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response panel opens
 
             _yesPress.RaisePressedForTests(); // correct this time: match pair
             yield return null;

@@ -24,6 +24,13 @@ namespace OneBack.Session
 
         public float TimeScale { get; set; } = 1f;
 
+        /// <summary>
+        /// How long the dialogue box takes to fade out at T-07, after the player taps past the
+        /// question and before the real Yes/No buttons appear underneath it - see
+        /// DialogueController.HideAnimated. Scaled by TimeScale like every other tutorial delay.
+        /// </summary>
+        private const int DialogueCloseAnimationMs = 250;
+
         public GuidedTutorialRunner(DialogueController dialogue, CardView cardView, int deckSize,
             PressOnsetTarget yesPress, PressOnsetTarget noPress, CanvasGroup responsePanel,
             Func<int, int> nextInt)
@@ -61,8 +68,14 @@ namespace OneBack.Session
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard);
 
                 _cardView.ShowBack();
+
+                // T-07: tap-gated like every other beat, then the box fades out before the real
+                // Yes/No buttons appear underneath it - previously the box and the response panel
+                // were shown at the same time, so the box visibly covered the buttons it had just
+                // uncovered raycasting for.
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialQuestion);
+                yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, TimeScale);
                 OpenResponsePanel();
-                _dialogue.Show(MascotDialogueStrings.TutorialQuestion);
 
                 Answer answer = Answer.None;
                 yield return WaitForAnswer(a => answer = a);

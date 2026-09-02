@@ -83,6 +83,34 @@ public class DialogueControllerTests
     }
 
     [UnityTest]
+    public IEnumerator HideAnimated_FadesThenDeactivatesBox()
+    {
+        _controller.Show(new DialogueLine("Dobby", "Happy_cat", "Hi there"));
+        var canvasGroup = _box.GetComponent<CanvasGroup>();
+        Assert.IsNotNull(canvasGroup, "Bind() should have added a CanvasGroup for HideAnimated to fade");
+
+        bool completed = false;
+        _host.StartCoroutine(HideThenFlag());
+        yield return null;
+
+        Assert.IsTrue(_box.activeSelf, "box should still be visible mid-fade");
+        Assert.Less(canvasGroup.alpha, 1f, "alpha should have started fading");
+        Assert.IsFalse(completed);
+
+        yield return new WaitForSecondsRealtime(0.1f); // 50ms duration * 1f scale, plus margin
+
+        Assert.IsTrue(completed, "should have finished fading");
+        Assert.IsFalse(_box.activeSelf, "box should be deactivated once the fade completes");
+        Assert.AreEqual(1f, canvasGroup.alpha, "alpha should reset to 1 so the next Show() is opaque");
+
+        IEnumerator HideThenFlag()
+        {
+            yield return _controller.HideAnimated(50, 1f);
+            completed = true;
+        }
+    }
+
+    [UnityTest]
     public IEnumerator WaitForAdvance_BlocksUntilButtonClicked()
     {
         _controller.Show(new DialogueLine("Dobby", "Happy_cat", "Hi there"));

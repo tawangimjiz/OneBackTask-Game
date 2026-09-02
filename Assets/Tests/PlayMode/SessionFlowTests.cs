@@ -1000,8 +1000,11 @@ namespace OneBack.Tests
                 "the Guided Tutorial's dialogue box to appear");
 
             // T-01, T-02, T-03 (three plain advance taps), T-04 (first card), then the 2s*Scale gap
-            // beat, then T-06 (second card) -> lands on T-07, the real Yes/No prompt. Each tap here
-            // waits for the body text to equal that beat's exact string rather than polling
+            // beat, then T-06 (second card), then T-07 itself (the question line is tap-gated too,
+            // per docs/practice-tutorial-script.md's revised T-07: advance on tap, THEN the box
+            // fades out, THEN the real Yes/No buttons appear - see
+            // GuidedTutorialRunner.Run/DialogueController.HideAnimated). Each tap here waits for the
+            // body text to equal that beat's exact string rather than polling
             // DialogueAdvanceIndicator.activeSelf: Unity's coroutine engine can flatten a
             // WaitForAdvance() finishing and the next beat's WaitForAdvance() starting into the same
             // Update, so a boolean ready/consumed handshake can be missed entirely by a test
@@ -1017,6 +1020,7 @@ namespace OneBack.Tests
                 MascotDialogueStrings.TutorialLeadIn.Text,
                 MascotDialogueStrings.TutorialFirstCard.Text,
                 MascotDialogueStrings.TutorialSecondCard.Text,
+                MascotDialogueStrings.TutorialQuestion.Text,
             };
             for (int i = 0; i < tapBeats.Length; i++)
             {
@@ -1025,8 +1029,13 @@ namespace OneBack.Tests
                     $"beat {i + 1} to be shown for tap {i + 1}");
                 Click(_refs.DialogueAdvanceButton);
             }
+
+            // The tap above only starts the box's fade-out (DialogueCloseAnimationMs); the response
+            // panel does not open until that finishes, so this also waits out the animation.
             yield return WaitUntil(() => _refs.ResponsePanel.blocksRaycasts,
                 "the tutorial's answer prompt to open the response panel");
+            yield return WaitUntil(() => !_refs.DialogueBox.activeSelf,
+                "the dialogue box to finish fading out before the answer prompt");
 
             var raycaster = _refs.YesButton.GetComponentInParent<GraphicRaycaster>();
             Assert.IsNotNull(raycaster, "no GraphicRaycaster above YesButton in the real scene");

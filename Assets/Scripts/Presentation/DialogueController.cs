@@ -20,6 +20,7 @@ namespace OneBack.Presentation
         private Image _advanceButtonImage;
         private GameObject _advanceIndicator;
         private MascotPortraits _portraits;
+        private CanvasGroup _boxCanvasGroup;
 
         private bool _advanceReady;
         private bool _advanceRequested;
@@ -40,6 +41,12 @@ namespace OneBack.Presentation
             _advanceIndicator.SetActive(false);
             _box.SetActive(false);
 
+            // Added at runtime rather than required in the scene: HideAnimated() needs somewhere
+            // to fade, and a CanvasGroup is the standard way to fade a whole hierarchy (background,
+            // name-plate, portrait, body text) as one unit without touching each Graphic's color.
+            _boxCanvasGroup = _box.GetComponent<CanvasGroup>();
+            if (_boxCanvasGroup == null) _boxCanvasGroup = _box.AddComponent<CanvasGroup>();
+
             // The advance button covers the whole dialogue box, which sits over the same screen
             // region as the real Yes/No response panel during a trial's prompt phase. Its raycast
             // must stay off outside WaitForAdvance() so it never intercepts taps meant for the real
@@ -56,6 +63,32 @@ namespace OneBack.Presentation
         }
 
         public void Hide() => _box.SetActive(false);
+
+        /// <summary>
+        /// Fades the box out over <paramref name="milliseconds"/> (scaled by
+        /// <paramref name="timeScale"/>, matching <see cref="ShowAndHoldMs"/>) before deactivating
+        /// it - used where something else (the real Yes/No buttons) is about to occupy the same
+        /// screen region and should read as a deliberate handoff, not an instant swap. Restores
+        /// alpha to 1 before returning so the next <see cref="Show"/> is fully opaque immediately;
+        /// callers never see the box mid-fade on its next appearance.
+        /// </summary>
+        public IEnumerator HideAnimated(int milliseconds, float timeScale)
+        {
+            float duration = milliseconds / 1000f * timeScale;
+            if (duration > 0f)
+            {
+                float elapsed = 0f;
+                while (elapsed < duration)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    _boxCanvasGroup.alpha = 1f - Mathf.Clamp01(elapsed / duration);
+                    yield return null;
+                }
+            }
+
+            _box.SetActive(false);
+            _boxCanvasGroup.alpha = 1f;
+        }
 
         private void RequestAdvance()
         {
