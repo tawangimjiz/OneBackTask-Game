@@ -167,6 +167,7 @@ namespace OneBack.EditorTools
             string[] words =
             {
                 "ดอบบี้", "ที่", "นี้", "เริ่ม", "ครั้ง", "ขึ้น", "เมื่อ", "ชื่อ", "เพิ่ง", "ยี่สิบ",
+                "พลิกกลับ", "ระวังนะ",
             };
 
             var cameraGO = new GameObject("ThaiMarkFix_Camera");

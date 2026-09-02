@@ -32,9 +32,17 @@ namespace OneBack.Presentation
         public static DialogueLine TutorialLeadIn =>
             new DialogueLine(Speaker, "Talk2_cat", "มาลองทำตัวอย่างจริงกันก่อนนะ");
 
+        // "พลิกกลับ" ("turns over"), not "คว่ำ" ("face down"): TextMeshPro's
+        // TMP_TextParsingUtilities.IsBaseGlyph() hardcodes which Thai characters count as
+        // combining marks for its GPOS mark-stacking logic, and U+0E33 (SARA AM, the ำ in
+        // "คว่ำ") is not in that list - it is treated as an ordinary base letter, so a
+        // preceding tone mark (the ่ in "คว่ำ") never gets positioned relative to it and
+        // renders overlapping. No font-data fix reaches this; it is baked into TMP's own
+        // C# source. "พลิกกลับ" carries the same "the card turns over" meaning without
+        // that specific character combination.
         public static DialogueLine TutorialFirstCard =>
             new DialogueLine(Speaker, "Spell_cat",
-                "ระวังนะ ไพ่ใบแรกจะคว่ำลง\nก่อนที่ฉันจะถาม ให้ตอบจากความจำ");
+                "ระวังนะ ไพ่ใบแรกจะพลิกกลับ\nก่อนที่ฉันจะถาม ให้ตอบจากความจำ");
 
         public static DialogueLine TutorialGap =>
             new DialogueLine(Speaker, "Ball_cat", "…และไพ่ก็หายไปแล้ว");

@@ -138,6 +138,40 @@ public class MascotDialogueStringsTests
             "these lines do not fit DialogueBox's BodyText:\n  " + string.Join("\n  ", failures));
     }
 
+    /// <summary>
+    /// No line may combine a tone mark with SARA AM (ำ, U+0E33).
+    ///
+    /// TMP_TextParsingUtilities.IsBaseGlyph() - Unity's own TextMeshPro source - hardcodes which
+    /// Thai characters count as combining marks for its GPOS mark-stacking logic, and excludes
+    /// SARA AM from that list; it is treated as an ordinary base letter. A tone mark immediately
+    /// before it (the ่ in "คว่ำ") never gets positioned relative to it and renders overlapping.
+    /// No font-data fix reaches this - it is baked into TMP's own C# source, not the font asset -
+    /// see the comment on MascotDialogueStrings.TutorialFirstCard for the concrete case this
+    /// caught. The only fix is a reword; this guards against the sequence coming back silently.
+    /// </summary>
+    [Test]
+    public void NoLineCombinesAToneMarkWithSaraAm()
+    {
+        char[] toneMarks = { '\u0E48', '\u0E49', '\u0E4A', '\u0E4B' };
+        const char saraAm = '\u0E33';
+        var failures = new List<string>();
+
+        foreach (var property in LineProperties())
+        {
+            var line = (DialogueLine)property.GetValue(null);
+            for (int i = 0; i < line.Text.Length - 1; i++)
+            {
+                if (toneMarks.Contains(line.Text[i]) && line.Text[i + 1] == saraAm)
+                {
+                    failures.Add($"{property.Name}: \"{line.Text.Replace("\n", "\\n")}\" combines " +
+                                 "a tone mark with SARA AM (ำ) - TMP renders this overlapping.");
+                }
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join("\n  ", failures));
+    }
+
     /// <summary>Width of one line in em, summed from the font asset's own advances.</summary>
     private static float LineWidthEm(TMP_FontAsset font, string line)
     {
