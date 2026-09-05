@@ -16,14 +16,17 @@ namespace OneBack.Session
         private readonly DialogueController _dialogue;
 
         /// <summary>
-        /// Covers DialogueBox's + PromptText's combined footprint (see ScreenRefs.PracticeCurtain)
-        /// while Dobby is narrating, so the real response buttons - already made raycast-live by
+        /// Actual GameObjects, not a visual overlay: deactivated for the whole narration and
+        /// reactivated only once Dobby's box has actually finished hiding, so the real response
+        /// buttons and prompt text - already made raycast-live and text-set by
         /// TrialRunner.OpenPrompt() on its own, unmodified schedule, entirely independent of this
-        /// class - cannot be seen or tapped until Dobby has actually finished and the box has
-        /// hidden. TrialRunner itself is never touched: this only ever covers or uncovers something
-        /// it already set, never changes when or how it set it.
+        /// class - cannot be seen or reached at all while inactive. TrialRunner itself is never
+        /// touched: OpenPrompt() still mutates ResponsePanel's CanvasGroup and PromptText.text at
+        /// its own precise time regardless of whether these GameObjects happen to be active, and
+        /// that mutation simply has no visible effect until something reactivates them.
         /// </summary>
-        private readonly GameObject _curtain;
+        private readonly GameObject _responsePanelGO;
+        private readonly GameObject _promptTextGO;
 
         // Q{n}-D deliberately does NOT wait for a tap the way the Guided Tutorial's T-07 does:
         // TrialRunner's real, spec-6.4 response window starts on its own schedule, entirely
@@ -36,21 +39,25 @@ namespace OneBack.Session
         private const int PromptVisibleMs = 1000;
         private const int DialogueCloseAnimationMs = 250;
 
-        public PracticeNarrator(DialogueController dialogue, GameObject curtain)
+        public PracticeNarrator(DialogueController dialogue, CanvasGroup responsePanel, TMPro.TMP_Text promptText)
         {
             _dialogue = dialogue ?? throw new ArgumentNullException(nameof(dialogue));
-            _curtain = curtain ?? throw new ArgumentNullException(nameof(curtain));
+            if (responsePanel == null) throw new ArgumentNullException(nameof(responsePanel));
+            if (promptText == null) throw new ArgumentNullException(nameof(promptText));
+            _responsePanelGO = responsePanel.gameObject;
+            _promptTextGO = promptText.gameObject;
         }
 
         public IEnumerator NarrateReferenceThroughPrompt(TierConfig cfg, float timeScale)
         {
-            // Up for the whole narration, down only once the box has actually finished hiding -
-            // see the field comment. Set here rather than left to whatever state a previous trial's
-            // narration left it in, since that previous run may have been StopCoroutine'd mid-
-            // sequence (skips everything after its current yield, including this method's own
-            // SetActive(false) below - see ShowFeedback's defensive copy of that call for why this
-            // alone is not the only place it is turned off).
-            _curtain.SetActive(true);
+            // Deactivated for the whole narration, reactivated only once the box has actually
+            // finished hiding - see the field comment. Set here rather than left to whatever state
+            // a previous trial's narration left it in, since that previous run may have been
+            // StopCoroutine'd mid-sequence (skips everything after its current yield, including
+            // this method's own reactivation below - see ShowFeedback's defensive copy of that call
+            // for why this alone is not the only place they are turned back on).
+            _responsePanelGO.SetActive(false);
+            _promptTextGO.SetActive(false);
 
             // All four beats type out (ShowTypedAndHoldMs), including Reference/Blank/Probe, whose
             // hold durations ARE cfg.ReferenceMs/BlankMs/ProbeMs - the same TierConfig values
@@ -70,20 +77,24 @@ namespace OneBack.Session
             yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticePrompt, PromptVisibleMs, timeScale);
             yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, timeScale);
 
-            // Only now - box fully hidden - can the already-live response buttons and prompt text
-            // actually be seen or reached.
-            _curtain.SetActive(false);
+            // Only now - box fully hidden - do the already-live response buttons and prompt text
+            // actually become visible and reachable at all.
+            _responsePanelGO.SetActive(true);
+            _promptTextGO.SetActive(true);
             // Holds hidden here indefinitely — the caller (SessionController) stops this coroutine
             // once the real trial actually completes, since real response time varies per player.
         }
 
         public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)
         {
-            // Defensive copy of NarrateReferenceThroughPrompt's own SetActive(false): if the
-            // previous trial's narration was StopCoroutine'd before reaching that line (patient
-            // answered before Dobby finished), the curtain would otherwise stay up with nothing left
-            // to hide - that trial is already over, so there is nothing left for it to protect.
-            _curtain.SetActive(false);
+            // Defensive copy of NarrateReferenceThroughPrompt's own reactivation: if the previous
+            // trial's narration was StopCoroutine'd before reaching that line (the trial ended via
+            // tab-hidden invalidation, which needs no button press, before Dobby finished talking),
+            // these would otherwise stay inactive with nothing left for them to protect - that
+            // trial is already over, and the NEXT trial's own narration would only re-deactivate
+            // them again anyway, but leaving them inactive in the meantime has no reason to.
+            _responsePanelGO.SetActive(true);
+            _promptTextGO.SetActive(true);
 
             // ShowTypedAndHoldMs here too. SessionController runs this concurrently with its own
             // cfg.FeedbackMs-long wait and StopCoroutine's this coroutine once that elapses (see its

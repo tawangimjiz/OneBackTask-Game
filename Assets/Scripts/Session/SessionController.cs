@@ -427,7 +427,7 @@ namespace OneBack.Session
                 TimeScale = _timeScale,
             };
 
-            _narrator = new PracticeNarrator(_dialogue, _refs.PracticeCurtain);
+            _narrator = new PracticeNarrator(_dialogue, _refs.ResponsePanel, _refs.PromptText);
         }
 
         /// <summary>

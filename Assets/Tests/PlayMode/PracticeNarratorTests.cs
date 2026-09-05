@@ -15,7 +15,8 @@ public class PracticeNarratorTests
     private Image _portraitImage;
     private TMPro.TMP_Text _bodyText;
     private DialogueController _dialogue;
-    private GameObject _curtain;
+    private CanvasGroup _responsePanel;
+    private TMPro.TMP_Text _promptText;
     private PracticeNarrator _narrator;
 
     [SetUp]
@@ -55,11 +56,15 @@ public class PracticeNarratorTests
         _dialogue = new DialogueController();
         _dialogue.Bind(_box, _nameText, _portraitImage, _bodyText, advanceButton, indicator, portraits);
 
-        _curtain = new GameObject("PracticeCurtain");
-        _curtain.transform.SetParent(_root.transform);
-        _curtain.SetActive(false);
+        var responsePanelGO = new GameObject("ResponsePanel");
+        responsePanelGO.transform.SetParent(_root.transform);
+        _responsePanel = responsePanelGO.AddComponent<CanvasGroup>();
 
-        _narrator = new PracticeNarrator(_dialogue, _curtain);
+        var promptTextGO = new GameObject("PromptText");
+        promptTextGO.transform.SetParent(_root.transform);
+        _promptText = promptTextGO.AddComponent<TMPro.TextMeshProUGUI>();
+
+        _narrator = new PracticeNarrator(_dialogue, _responsePanel, _promptText);
     }
 
     [TearDown]
@@ -86,8 +91,10 @@ public class PracticeNarratorTests
 
         AdvanceOneBeat(routine);
         Assert.AreEqual(MascotDialogueStrings.PracticeReference.Text, _bodyText.text);
-        Assert.IsTrue(_curtain.activeSelf,
-            "the curtain should already be up by the time Dobby's first line shows");
+        Assert.IsFalse(_responsePanel.gameObject.activeSelf,
+            "the response panel should already be deactivated by the time Dobby's first line shows");
+        Assert.IsFalse(_promptText.gameObject.activeSelf,
+            "the prompt text should already be deactivated by the time Dobby's first line shows");
 
         yield return new WaitForSecondsRealtime(cfg.ReferenceMs / 1000f * 0.0002f + 0.02f);
         AdvanceOneBeat(routine);
@@ -118,16 +125,21 @@ public class PracticeNarratorTests
         while (hide != null && hide.MoveNext()) { }
 
         Assert.IsFalse(_box.activeSelf, "the box should hide itself after the fixed delay");
-        Assert.IsTrue(_curtain.activeSelf,
-            "the curtain must still be up here - HideAnimated completing internally is not the " +
-            "same as NarrateReferenceThroughPrompt's own SetActive(false) line having run yet");
+        Assert.IsFalse(_responsePanel.gameObject.activeSelf,
+            "the response panel must still be deactivated here - HideAnimated completing " +
+            "internally is not the same as NarrateReferenceThroughPrompt's own reactivation line " +
+            "having run yet");
+        Assert.IsFalse(_promptText.gameObject.activeSelf,
+            "the prompt text must still be deactivated here for the same reason");
 
         // Resumes NarrateReferenceThroughPrompt from right after its `yield return HideAnimated`,
-        // running its own SetActive(false) line - pumping HideAnimated to completion above (via
+        // running its own reactivation lines - pumping HideAnimated to completion above (via
         // `hide`, not `routine`) only ran HideAnimated's OWN body, not the outer method's next line.
         routine.MoveNext();
-        Assert.IsFalse(_curtain.activeSelf,
-            "the curtain should come down only once the box has actually finished hiding");
+        Assert.IsTrue(_responsePanel.gameObject.activeSelf,
+            "the response panel should activate only once the box has actually finished hiding");
+        Assert.IsTrue(_promptText.gameObject.activeSelf,
+            "the prompt text should activate only once the box has actually finished hiding");
     }
 
     // [UnityTest] combined with multiple [TestCase] attributes does not compose in this project's
@@ -157,20 +169,24 @@ public class PracticeNarratorTests
     }
 
     /// <summary>
-    /// If the previous trial's narration was StopCoroutine'd before reaching its own
-    /// SetActive(false) (the patient answered before Dobby finished talking), the curtain would
-    /// otherwise stay up forever with nothing left for it to protect - that trial is already over.
-    /// ShowFeedback runs immediately after every trial regardless of how it ended, so its own
-    /// defensive SetActive(false) is what actually guarantees this never happens.
+    /// If the previous trial's narration was StopCoroutine'd before reaching its own reactivation
+    /// (the trial ended via tab-hidden invalidation before Dobby finished talking), the response
+    /// panel and prompt text would otherwise stay deactivated with nothing left for that to
+    /// protect - that trial is already over. ShowFeedback runs immediately after every trial
+    /// regardless of how it ended, so its own defensive reactivation is what actually guarantees
+    /// this never leaves them stuck off.
     /// </summary>
     [UnityTest]
-    public IEnumerator ShowFeedback_ClearsAnyCurtainLeftOverFromAnInterruptedNarration()
+    public IEnumerator ShowFeedback_ReactivatesAnythingLeftOffByAnInterruptedNarration()
     {
-        _curtain.SetActive(true); // simulates narration having been cut off mid-sequence
+        _responsePanel.gameObject.SetActive(false); // simulates narration cut off mid-sequence
+        _promptText.gameObject.SetActive(false);
 
         yield return _narrator.ShowFeedback(TrialOutcome.Hit, TierConfig.ForTier(1), timeScale: 0.0002f);
 
-        Assert.IsFalse(_curtain.activeSelf,
-            "ShowFeedback should clear a curtain left active by an interrupted narration");
+        Assert.IsTrue(_responsePanel.gameObject.activeSelf,
+            "ShowFeedback should reactivate a response panel left off by an interrupted narration");
+        Assert.IsTrue(_promptText.gameObject.activeSelf,
+            "ShowFeedback should reactivate a prompt text left off by an interrupted narration");
     }
 }
