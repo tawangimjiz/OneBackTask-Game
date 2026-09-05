@@ -28,6 +28,7 @@ namespace OneBack.Tests
         private DialogueController _dialogue;
         private GameObject _dialogueBox;
         private Button _advanceButton;
+        private GameObject _advanceIndicator;
 
         private sealed class CoroutineHost : MonoBehaviour { }
 
@@ -84,8 +85,8 @@ namespace OneBack.Tests
             buttonGO.transform.SetParent(_dialogueBox.transform);
             buttonGO.AddComponent<Image>();
             _advanceButton = buttonGO.AddComponent<Button>();
-            var indicator = new GameObject("AdvanceIndicator");
-            indicator.transform.SetParent(_dialogueBox.transform);
+            _advanceIndicator = new GameObject("AdvanceIndicator");
+            _advanceIndicator.transform.SetParent(_dialogueBox.transform);
 
             var sprite = Sprite.Create(new Texture2D(1, 1), new Rect(0, 0, 1, 1), Vector2.zero);
             var portraits = ScriptableObject.CreateInstance<MascotPortraits>();
@@ -102,7 +103,7 @@ namespace OneBack.Tests
             });
 
             _dialogue = new DialogueController();
-            _dialogue.Bind(_dialogueBox, nameText, portraitImage, bodyText, _advanceButton, indicator, portraits);
+            _dialogue.Bind(_dialogueBox, nameText, portraitImage, bodyText, _advanceButton, _advanceIndicator, portraits);
         }
 
         [TearDown]
@@ -110,14 +111,21 @@ namespace OneBack.Tests
 
         private void Tap() => _advanceButton.onClick.Invoke();
 
-        // WaitForAdvance() no longer returns the instant a tap is detected: it first plays the
+        // Waits for WaitForAdvance() to actually be armed (indicator active) before tapping, rather
+        // than guessing a fixed real-time margin: the box's entrance fade (T-01 only) and, since the
+        // typewriter effect was added, the per-line text reveal (DialogueController.TypeBody) both
+        // delay WaitForAdvance's start by a real-time amount that scales with TimeScale AND, for
+        // typing, with each line's own text length - a single guessed margin tuned for one beat
+        // silently under-covers a longer one and drops the tap (RequestAdvance only honours a tap
+        // once _advanceReady is true), shifting every subsequent tap by one.
+        //
+        // WaitForAdvance() also no longer returns the instant a tap is detected: it first plays the
         // indicator's real-time "settle down" animation (DialogueController.SettleIndicatorDown,
         // SettleDurationSeconds = 0.12f, deliberately NOT scaled by runner.TimeScale - see that
-        // class's own comment on why). A single yield return null (~one frame) is no longer enough
-        // for the runner coroutine to actually reach the next beat; every advance-tap needs to wait
-        // this out instead.
+        // class's own comment on why), so this still waits that out after tapping.
         private IEnumerator TapAndSettle()
         {
+            while (!_advanceIndicator.activeSelf) yield return null;
             Tap();
             yield return new WaitForSecondsRealtime(0.15f);
         }
@@ -134,10 +142,6 @@ namespace OneBack.Tests
             bool completed = false;
             _host.StartCoroutine(RunThenFlag());
             yield return null;
-            yield return new WaitForSecondsRealtime(0.05f); // greeting's entrance animation
-                                                              // (GreetingEntranceAnimationMs * 0.001
-                                                              // scale) finishing before WaitForAdvance
-                                                              // arms, plus margin
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro
@@ -188,10 +192,6 @@ namespace OneBack.Tests
             bool completed = false;
             _host.StartCoroutine(RunThenFlag());
             yield return null;
-            yield return new WaitForSecondsRealtime(0.05f); // greeting's entrance animation
-                                                              // (GreetingEntranceAnimationMs * 0.001
-                                                              // scale) finishing before WaitForAdvance
-                                                              // arms, plus margin
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro

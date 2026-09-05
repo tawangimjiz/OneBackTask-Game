@@ -58,8 +58,8 @@ namespace OneBack.Session
         {
             yield return _dialogue.ShowAnimatedAndWaitForAdvance(
                 MascotDialogueStrings.TutorialGreeting, GreetingEntranceAnimationMs, TimeScale);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro, TimeScale);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn, TimeScale);
 
             int? previousReference = null;
             while (true)
@@ -68,13 +68,13 @@ namespace OneBack.Session
                 previousReference = referenceIndex;
 
                 _cardView.ShowCard(referenceIndex);
-                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard, TimeScale);
 
                 _cardView.ShowBack();
                 yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
 
                 _cardView.ShowCard(probeIndex);
-                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard, TimeScale);
 
                 _cardView.ShowBack();
 
@@ -82,7 +82,7 @@ namespace OneBack.Session
                 // Yes/No buttons appear underneath it - previously the box and the response panel
                 // were shown at the same time, so the box visibly covered the buttons it had just
                 // uncovered raycasting for.
-                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialQuestion);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialQuestion, TimeScale);
                 yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, TimeScale);
                 OpenResponsePanel();
 
@@ -93,14 +93,14 @@ namespace OneBack.Session
                 bool correct = (answer == Answer.Yes) == isMatch;
                 if (correct)
                 {
-                    yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialCorrect);
+                    yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialCorrect, TimeScale);
                     break;
                 }
 
-                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialWrong);
+                yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialWrong, TimeScale);
             }
 
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialReady);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialReady, TimeScale);
             _dialogue.Hide();
         }
 

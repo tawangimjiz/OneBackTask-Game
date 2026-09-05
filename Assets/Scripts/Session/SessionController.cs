@@ -665,10 +665,10 @@ namespace OneBack.Session
         /// </summary>
         private IEnumerator RunClosingDialogue()
         {
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingPraise);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingEncouragement);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingReady);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingPraise, _timeScale);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingEncouragement, _timeScale);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext, _timeScale);
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingReady, _timeScale);
             _dialogue.Hide();
         }
 

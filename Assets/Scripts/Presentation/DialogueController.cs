@@ -42,6 +42,14 @@ namespace OneBack.Presentation
         private const float BobPeriodSeconds = 1.2f;
         private const float SettleDurationSeconds = 0.12f;
 
+        /// <summary>
+        /// Typewriter interval between each revealed character, scaled by a caller's timeScale like
+        /// every other dialogue-box transition duration (ShowAnimated/HideAnimated/ShowAndHoldMs) -
+        /// not real-time-fixed like the idle bob, since a whole line's typing time needs to be
+        /// compressible the same way those already are.
+        /// </summary>
+        private const int TypewriterCharIntervalMs = 25;
+
         public void Bind(GameObject box, TMP_Text nameText, Image portraitImage, TMP_Text bodyText,
                           Button advanceButton, GameObject advanceIndicator, MascotPortraits portraits)
         {
@@ -213,10 +221,56 @@ namespace OneBack.Presentation
             if (_advanceButtonImage != null) _advanceButtonImage.raycastTarget = enabled;
         }
 
-        public IEnumerator ShowAndWaitForAdvance(DialogueLine line)
+        /// <summary>
+        /// Show(), but the body text is revealed one character at a time (see
+        /// <see cref="TypeBody"/>, scaled by <paramref name="timeScale"/>) instead of appearing all
+        /// at once, and <see cref="WaitForAdvance"/> - so the Advance button/tap - does not start
+        /// accepting input until that reveal has fully finished. A tap during the reveal is silently
+        /// ignored the same way a stale tap before WaitForAdvance starts always has been
+        /// (RequestAdvance only honours one once _advanceReady is true), so no separate gating flag
+        /// is needed here.
+        /// </summary>
+        public IEnumerator ShowAndWaitForAdvance(DialogueLine line, float timeScale)
         {
             Show(line);
+            yield return TypeBody(line.Text, timeScale);
             yield return WaitForAdvance();
+        }
+
+        /// <summary>
+        /// Reveals <paramref name="text"/> on <see cref="_bodyText"/> one character at a time rather
+        /// than all at once. Breaks out the instant the full text is set rather than doing one more
+        /// `yield return null` afterwards - a trailing yield here would open a one-frame gap between
+        /// "text fully shown" and "WaitForAdvance actually armed" for every line, reintroducing the
+        /// exact same tap-arrives-too-early race that ShowAnimated's entrance fade caused for the
+        /// greeting alone (see SessionFlowTests' i==0 special case) - here it would hit every line.
+        /// </summary>
+        private IEnumerator TypeBody(string text, float timeScale)
+        {
+            _bodyText.text = string.Empty;
+            if (string.IsNullOrEmpty(text)) yield break;
+
+            float interval = TypewriterCharIntervalMs / 1000f * timeScale;
+            if (interval <= 0f)
+            {
+                _bodyText.text = text;
+                yield break;
+            }
+
+            float elapsed = 0f;
+            int shown = 0;
+            while (shown < text.Length)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                int target = Mathf.Clamp(Mathf.FloorToInt(elapsed / interval), 0, text.Length);
+                if (target > shown)
+                {
+                    shown = target;
+                    _bodyText.text = text.Substring(0, shown);
+                }
+                if (shown >= text.Length) yield break;
+                yield return null;
+            }
         }
 
         public IEnumerator ShowAnimatedAndWaitForAdvance(DialogueLine line, int milliseconds, float timeScale)

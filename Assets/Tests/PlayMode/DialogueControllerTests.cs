@@ -141,6 +141,45 @@ public class DialogueControllerTests
     }
 
     [UnityTest]
+    public IEnumerator ShowAndWaitForAdvance_TypesTextBeforeAllowingAdvance()
+    {
+        var line = new DialogueLine("Dobby", "Happy_cat", "Hello there friend"); // 19 chars
+
+        bool completed = false;
+        _host.StartCoroutine(RunThenFlag());
+        yield return null;
+
+        Assert.IsTrue(_box.activeSelf);
+        Assert.AreNotEqual(line.Text, _bodyText.text,
+            "text should still be typing, not fully revealed on the very first frame");
+        Assert.IsFalse(_advanceIndicator.activeSelf,
+            "WaitForAdvance should not start until the reveal finishes");
+
+        // A tap while still typing must be silently ignored, the same way a stale tap before
+        // WaitForAdvance starts always has been - RequestAdvance only honours one once
+        // _advanceReady is true, and TypeBody runs before WaitForAdvance sets that.
+        _advanceButton.onClick.Invoke();
+        Assert.IsFalse(completed, "a tap during typing must not register");
+
+        yield return new WaitForSecondsRealtime(0.6f); // 19 chars * 25ms * 1f scale, plus margin
+
+        Assert.AreEqual(line.Text, _bodyText.text, "text should be fully revealed once typing finishes");
+        Assert.IsTrue(_advanceIndicator.activeSelf, "WaitForAdvance should now be waiting for a tap");
+        Assert.IsFalse(completed, "the earlier stale tap during typing must still not have registered");
+
+        _advanceButton.onClick.Invoke();
+        yield return new WaitForSecondsRealtime(0.2f); // settle-down animation
+
+        Assert.IsTrue(completed, "the tap after typing finished should advance");
+
+        IEnumerator RunThenFlag()
+        {
+            yield return _controller.ShowAndWaitForAdvance(line, 1f);
+            completed = true;
+        }
+    }
+
+    [UnityTest]
     public IEnumerator WaitForAdvance_BlocksUntilButtonClicked()
     {
         _controller.Show(new DialogueLine("Dobby", "Happy_cat", "Hi there"));
