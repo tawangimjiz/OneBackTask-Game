@@ -10,19 +10,24 @@ using OneBack.Session;
 public class PracticeNarratorTests
 {
     private GameObject _root;
+    private CoroutineHost _host;
     private GameObject _box;
     private TMPro.TMP_Text _nameText;
     private Image _portraitImage;
     private TMPro.TMP_Text _bodyText;
+    private Button _advanceButton;
     private DialogueController _dialogue;
     private CanvasGroup _responsePanel;
     private TMPro.TMP_Text _promptText;
     private PracticeNarrator _narrator;
 
+    private sealed class CoroutineHost : MonoBehaviour { }
+
     [SetUp]
     public void SetUp()
     {
         _root = new GameObject("NarratorTestRig");
+        _host = _root.AddComponent<CoroutineHost>();
         _box = new GameObject("DialogueBox");
         _box.transform.SetParent(_root.transform);
         var nameGO = new GameObject("NameText");
@@ -37,7 +42,7 @@ public class PracticeNarratorTests
         var buttonGO = new GameObject("AdvanceButton");
         buttonGO.transform.SetParent(_box.transform);
         buttonGO.AddComponent<Image>();
-        var advanceButton = buttonGO.AddComponent<Button>();
+        _advanceButton = buttonGO.AddComponent<Button>();
         var indicator = new GameObject("AdvanceIndicator");
         indicator.transform.SetParent(_box.transform);
 
@@ -54,7 +59,7 @@ public class PracticeNarratorTests
         });
 
         _dialogue = new DialogueController();
-        _dialogue.Bind(_box, _nameText, _portraitImage, _bodyText, advanceButton, indicator, portraits);
+        _dialogue.Bind(_box, _nameText, _portraitImage, _bodyText, _advanceButton, indicator, portraits);
 
         var responsePanelGO = new GameObject("ResponsePanel");
         responsePanelGO.transform.SetParent(_root.transform);
@@ -146,10 +151,14 @@ public class PracticeNarratorTests
     // Unity Test Framework (1.7.0) — every case fails with "Method has non-void return value, but no
     // result is expected" regardless of attribute order. Looping over the cases inside a single
     // parameterless [UnityTest] covers the same 7 outcome-to-line mappings without that conflict.
+    //
+    // ShowFeedback is advance-on-tap now, not auto-advance, so each case starts the coroutine on
+    // _host (not a direct `yield return`, which would hang here waiting for a tap that never
+    // comes), waits one frame for the typewriter to finish revealing (auto-flattens to well under
+    // a frame at this timeScale - see DialogueController.TypeBody), then taps the advance button.
     [UnityTest]
     public IEnumerator ShowFeedback_MapsEachOutcomeToExpectedLine()
     {
-        var cfg = TierConfig.ForTier(1);
         var cases = new (TrialOutcome outcome, string expectedText)[]
         {
             (TrialOutcome.Hit, MascotDialogueStrings.FeedbackHit.Text),
@@ -163,8 +172,22 @@ public class PracticeNarratorTests
 
         foreach (var (outcome, expectedText) in cases)
         {
-            yield return _narrator.ShowFeedback(outcome, cfg, timeScale: 0.0002f);
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag(outcome, () => completed = true));
+            yield return null;
+
             Assert.AreEqual(expectedText, _bodyText.text, $"outcome={outcome}");
+            Assert.IsFalse(completed, $"outcome={outcome}: should be waiting for the tap to advance");
+
+            _advanceButton.onClick.Invoke();
+            yield return new WaitForSecondsRealtime(0.2f); // settle + hide animation, plus margin
+            Assert.IsTrue(completed, $"outcome={outcome}: should have advanced after the tap");
+        }
+
+        IEnumerator RunThenFlag(TrialOutcome outcome, System.Action onDone)
+        {
+            yield return _narrator.ShowFeedback(outcome, timeScale: 0.0002f);
+            onDone();
         }
     }
 
@@ -182,11 +205,23 @@ public class PracticeNarratorTests
         _responsePanel.gameObject.SetActive(false); // simulates narration cut off mid-sequence
         _promptText.gameObject.SetActive(false);
 
-        yield return _narrator.ShowFeedback(TrialOutcome.Hit, TierConfig.ForTier(1), timeScale: 0.0002f);
+        bool completed = false;
+        _host.StartCoroutine(RunThenFlag());
+        yield return null;
 
         Assert.IsTrue(_responsePanel.gameObject.activeSelf,
             "ShowFeedback should reactivate a response panel left off by an interrupted narration");
         Assert.IsTrue(_promptText.gameObject.activeSelf,
             "ShowFeedback should reactivate a prompt text left off by an interrupted narration");
+
+        _advanceButton.onClick.Invoke();
+        yield return new WaitForSecondsRealtime(0.2f);
+        Assert.IsTrue(completed, "should have advanced after the tap");
+
+        IEnumerator RunThenFlag()
+        {
+            yield return _narrator.ShowFeedback(TrialOutcome.Hit, timeScale: 0.0002f);
+            completed = true;
+        }
     }
 }

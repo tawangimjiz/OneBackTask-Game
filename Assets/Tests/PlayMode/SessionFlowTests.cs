@@ -123,6 +123,18 @@ namespace OneBack.Tests
             }
         }
 
+        /// <summary>
+        /// Taps Dobby's advance button whenever he is actually waiting for one. Needed since
+        /// PracticeNarrator.ShowFeedback became advance-on-tap: without this, a helper that only
+        /// ever answers trial prompts would hang forever on the practice block's feedback beat,
+        /// which no longer closes on its own.
+        /// </summary>
+        private void AdvanceDobbyIfWaiting()
+        {
+            if (_refs.DialogueAdvanceIndicator != null && _refs.DialogueAdvanceIndicator.activeSelf)
+                Click(_refs.DialogueAdvanceButton);
+        }
+
         /// <summary>Answers every prompt until the controller reaches Summary or Error.</summary>
         private IEnumerator PlayThrough(Answer answer, float timeoutSeconds = 120f)
         {
@@ -135,6 +147,7 @@ namespace OneBack.Tests
                     Assert.Fail($"stuck in {_controller.CurrentPhase} after {timeoutSeconds}s");
 
                 ReleaseGateIfOpen();
+                AdvanceDobbyIfWaiting();
 
                 if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
                 {
@@ -168,6 +181,7 @@ namespace OneBack.Tests
                     Assert.Fail($"never reached Scored; stuck in {_controller.CurrentPhase}");
 
                 ReleaseGateIfOpen();
+                AdvanceDobbyIfWaiting();
 
                 if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
                 {
@@ -371,6 +385,8 @@ namespace OneBack.Tests
             {
                 if (Time.realtimeSinceStartup > deadline)
                     Assert.Fail($"timed out waiting for {what}; phase={_controller.CurrentPhase}");
+
+                AdvanceDobbyIfWaiting();
 
                 if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
                 {
@@ -870,6 +886,8 @@ namespace OneBack.Tests
                 {
                     if (Time.realtimeSinceStartup > deadline)
                         Assert.Fail($"timed out waiting for {what}; phase={_controller.CurrentPhase}");
+
+                    AdvanceDobbyIfWaiting();
 
                     if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
                     {

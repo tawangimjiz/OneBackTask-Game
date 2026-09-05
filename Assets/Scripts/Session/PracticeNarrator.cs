@@ -85,7 +85,14 @@ namespace OneBack.Session
             // once the real trial actually completes, since real response time varies per player.
         }
 
-        public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)
+        /// <summary>
+        /// Advance-on-tap, not auto-advance: the patient must tap to dismiss Dobby's reaction
+        /// before the practice loop moves on to the next trial. Safe to tap-gate here (unlike
+        /// Q{n}-D's own prompt) because this runs entirely AFTER the trial has already been
+        /// answered and its reaction time already captured inside TrialRunner.Run() - there is no
+        /// measured timing left downstream of this point for a tap-gate to contaminate.
+        /// </summary>
+        public IEnumerator ShowFeedback(TrialOutcome outcome, float timeScale)
         {
             // Defensive copy of NarrateReferenceThroughPrompt's own reactivation: if the previous
             // trial's narration was StopCoroutine'd before reaching that line (the trial ended via
@@ -96,15 +103,8 @@ namespace OneBack.Session
             _responsePanelGO.SetActive(true);
             _promptTextGO.SetActive(true);
 
-            // ShowTypedAndHoldMs here too. SessionController runs this concurrently with its own
-            // cfg.FeedbackMs-long wait and StopCoroutine's this coroutine once that elapses (see its
-            // comment above the StartCoroutine call) - typing time pushes this coroutine's OWN total
-            // past cfg.FeedbackMs, but every feedback line types out well within that window (the
-            // longest is under 1s of typing against a 2s FeedbackMs default), so in practice the text
-            // finishes typing and then just sits fully visible - exactly as before - until that same
-            // external StopCoroutine fires. It is that external cap, not this coroutine finishing on
-            // its own, that keeps the coaching beat and this line disappearing together.
-            yield return _dialogue.ShowTypedAndHoldMs(FeedbackLine(outcome), cfg.FeedbackMs, timeScale);
+            yield return _dialogue.ShowAndWaitForAdvance(FeedbackLine(outcome), timeScale);
+            yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, timeScale);
         }
 
         private static DialogueLine FeedbackLine(TrialOutcome outcome)

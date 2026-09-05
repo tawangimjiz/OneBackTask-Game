@@ -545,25 +545,16 @@ namespace OneBack.Session
 
                 if (practice && result != null)
                 {
-                    // Dobby's reaction starts immediately (not sequentially after the coaching
-                    // beat below) and runs CONCURRENTLY with it, for two reasons: (1) without this,
-                    // the dialogue box keeps showing the stale "Same as before?" prompt line all the
-                    // way through TrialRunner's own feedback phase and this coaching beat, so
-                    // Dobby's reaction would arrive visibly after the fact; (2) sequencing three
-                    // FeedbackMs-length beats back to back (TrialRunner's own, this coaching beat,
-                    // and ShowFeedback) would add a full extra FeedbackMs to every practice trial.
-                    // Both beats are exactly FeedbackMs long, so they finish together; StopCoroutine
-                    // below is defensive symmetry with the `narration` coroutine above, not a fix
-                    // for an observed leak.
-                    var feedback = StartCoroutine(_narrator.ShowFeedback(result.Outcome, _context.Config, _timeScale));
-
+                    // Dobby's reaction is advance-on-tap (PracticeNarrator.ShowFeedback), not
+                    // auto-advance, so the coaching beat (FeedbackText) simply stays up for exactly
+                    // as long as his dialogue box does - both are set here and cleared together,
+                    // right after the patient taps to advance past Dobby's reaction.
                     _refs.FeedbackText.text = Strings.PracticeCoaching(
                         result.Outcome, _refs.Catalog.GetName(result.Plan.ReferenceCardIndex));
-                    yield return new WaitForSecondsRealtime(
-                        _context.Config.FeedbackMs / 1000f * _timeScale);
-                    _refs.FeedbackText.text = string.Empty;
 
-                    StopCoroutine(feedback);
+                    yield return _narrator.ShowFeedback(result.Outcome, _timeScale);
+
+                    _refs.FeedbackText.text = string.Empty;
                 }
 
                 // Spec 9.3 asks for four things and this is the third and fourth: PAUSE, and resume
