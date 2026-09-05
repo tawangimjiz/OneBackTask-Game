@@ -1027,6 +1027,20 @@ namespace OneBack.Tests
                 string expected = tapBeats[i];
                 yield return WaitUntil(() => _refs.DialogueBodyText.text == expected,
                     $"beat {i + 1} to be shown for tap {i + 1}");
+
+                // T-01 alone eases in (DialogueController.ShowAnimated - GuidedTutorialRunner's
+                // greeting entrance), so Show() setting the text and WaitForAdvance() actually
+                // starting are no longer guaranteed to land in the same frame the way every other
+                // beat's plain Show() does: the fade can take more than one frame depending on
+                // real elapsed time. Waiting for the indicator here (safe for exactly this one
+                // beat, since it is the box's very first activation - no prior toggle history to
+                // race against) confirms WaitForAdvance() has actually begun before tapping.
+                if (i == 0)
+                {
+                    yield return WaitUntil(() => _refs.DialogueAdvanceIndicator.activeSelf,
+                        "the greeting's entrance animation to finish and WaitForAdvance to start");
+                }
+
                 Click(_refs.DialogueAdvanceButton);
             }
 

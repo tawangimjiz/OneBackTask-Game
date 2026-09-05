@@ -23,6 +23,11 @@ namespace OneBack.Presentation
         private Vector2 _advanceIndicatorRestPosition;
         private MascotPortraits _portraits;
         private CanvasGroup _boxCanvasGroup;
+        private RectTransform _boxRect;
+        private Vector2 _boxRestPosition;
+
+        /// <summary>How far below its resting position ShowAnimated's entrance starts from.</summary>
+        private const float EntranceSlideDistance = 40f;
 
         private bool _advanceReady;
         private bool _advanceRequested;
@@ -63,6 +68,9 @@ namespace OneBack.Presentation
             _boxCanvasGroup = _box.GetComponent<CanvasGroup>();
             if (_boxCanvasGroup == null) _boxCanvasGroup = _box.AddComponent<CanvasGroup>();
 
+            _boxRect = _box.GetComponent<RectTransform>();
+            _boxRestPosition = _boxRect != null ? _boxRect.anchoredPosition : Vector2.zero;
+
             // The advance button covers the whole dialogue box, which sits over the same screen
             // region as the real Yes/No response panel during a trial's prompt phase. Its raycast
             // must stay off outside WaitForAdvance() so it never intercepts taps meant for the real
@@ -87,6 +95,37 @@ namespace OneBack.Presentation
         }
 
         public void Hide() => _box.SetActive(false);
+
+        /// <summary>
+        /// Show(), but eases in over <paramref name="milliseconds"/> (scaled by
+        /// <paramref name="timeScale"/>, matching <see cref="ShowAndHoldMs"/>) instead of the box
+        /// simply popping onto screen fully formed - a fade-in-and-rise entrance, the visual mirror
+        /// of <see cref="HideAnimated"/>'s fade-and-drop exit. Meant for the box's very first
+        /// appearance in a session (Dobby's greeting), not every line - most beats want the instant
+        /// Show() so the tutorial's own pacing isn't slowed by a one-time flourish repeating.
+        /// </summary>
+        public IEnumerator ShowAnimated(DialogueLine line, int milliseconds, float timeScale)
+        {
+            Show(line);
+
+            float duration = milliseconds / 1000f * timeScale;
+            if (duration <= 0f) yield break;
+
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                _boxCanvasGroup.alpha = t;
+                if (_boxRect != null)
+                    _boxRect.anchoredPosition =
+                        _boxRestPosition + new Vector2(0f, Mathf.Lerp(-EntranceSlideDistance, 0f, t));
+                yield return null;
+            }
+
+            _boxCanvasGroup.alpha = 1f;
+            if (_boxRect != null) _boxRect.anchoredPosition = _boxRestPosition;
+        }
 
         /// <summary>
         /// Fades the box out over <paramref name="milliseconds"/> (scaled by
@@ -177,6 +216,12 @@ namespace OneBack.Presentation
         public IEnumerator ShowAndWaitForAdvance(DialogueLine line)
         {
             Show(line);
+            yield return WaitForAdvance();
+        }
+
+        public IEnumerator ShowAnimatedAndWaitForAdvance(DialogueLine line, int milliseconds, float timeScale)
+        {
+            yield return ShowAnimated(line, milliseconds, timeScale);
             yield return WaitForAdvance();
         }
 

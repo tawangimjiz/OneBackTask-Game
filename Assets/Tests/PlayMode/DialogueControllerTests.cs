@@ -28,7 +28,7 @@ public class DialogueControllerTests
         _root = new GameObject("DialogueTestRig");
         _host = _root.AddComponent<CoroutineHost>();
 
-        _box = new GameObject("DialogueBox");
+        _box = new GameObject("DialogueBox", typeof(RectTransform));
         _box.transform.SetParent(_root.transform);
 
         var nameGO = new GameObject("NameText");
@@ -80,6 +80,36 @@ public class DialogueControllerTests
         _controller.Hide();
 
         Assert.IsFalse(_box.activeSelf);
+    }
+
+    [UnityTest]
+    public IEnumerator ShowAnimated_FadesInThenSettlesAtRestPosition()
+    {
+        var canvasGroup = _box.GetComponent<CanvasGroup>();
+        var boxRect = _box.GetComponent<RectTransform>();
+        Vector2 restPosition = boxRect.anchoredPosition;
+
+        bool completed = false;
+        _host.StartCoroutine(ShowThenFlag());
+        yield return null;
+
+        Assert.IsTrue(_box.activeSelf, "box should already be visible mid-fade-in");
+        Assert.AreEqual("Hi there", _bodyText.text, "text should be set immediately, not eased in");
+        Assert.Less(canvasGroup.alpha, 1f, "alpha should still be rising");
+        Assert.Less(boxRect.anchoredPosition.y, restPosition.y, "box should still be below its rest position");
+        Assert.IsFalse(completed);
+
+        yield return new WaitForSecondsRealtime(0.1f); // 50ms duration * 1f scale, plus margin
+
+        Assert.IsTrue(completed, "should have finished fading in");
+        Assert.AreEqual(1f, canvasGroup.alpha, "alpha should settle at fully opaque");
+        Assert.AreEqual(restPosition, boxRect.anchoredPosition, "box should settle exactly at its rest position");
+
+        IEnumerator ShowThenFlag()
+        {
+            yield return _controller.ShowAnimated(new DialogueLine("Dobby", "Happy_cat", "Hi there"), 50, 1f);
+            completed = true;
+        }
     }
 
     [UnityTest]

@@ -31,6 +31,14 @@ namespace OneBack.Session
         /// </summary>
         private const int DialogueCloseAnimationMs = 250;
 
+        /// <summary>
+        /// How long Dobby's very first line (T-01, the greeting) takes to fade and rise into view -
+        /// see DialogueController.ShowAnimated. Only T-01 uses this; every later beat is a plain
+        /// ShowAndWaitForAdvance so the tutorial's own pacing isn't slowed by a one-time entrance
+        /// flourish repeating on every line.
+        /// </summary>
+        private const int GreetingEntranceAnimationMs = 400;
+
         public GuidedTutorialRunner(DialogueController dialogue, CardView cardView, int deckSize,
             PressOnsetTarget yesPress, PressOnsetTarget noPress, CanvasGroup responsePanel,
             Func<int, int> nextInt)
@@ -48,7 +56,8 @@ namespace OneBack.Session
 
         public IEnumerator Run()
         {
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialGreeting);
+            yield return _dialogue.ShowAnimatedAndWaitForAdvance(
+                MascotDialogueStrings.TutorialGreeting, GreetingEntranceAnimationMs, TimeScale);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn);
 

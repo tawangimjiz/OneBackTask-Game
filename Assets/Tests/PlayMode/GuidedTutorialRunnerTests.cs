@@ -134,6 +134,10 @@ namespace OneBack.Tests
             bool completed = false;
             _host.StartCoroutine(RunThenFlag());
             yield return null;
+            yield return new WaitForSecondsRealtime(0.05f); // greeting's entrance animation
+                                                              // (GreetingEntranceAnimationMs * 0.001
+                                                              // scale) finishing before WaitForAdvance
+                                                              // arms, plus margin
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro
@@ -184,6 +188,10 @@ namespace OneBack.Tests
             bool completed = false;
             _host.StartCoroutine(RunThenFlag());
             yield return null;
+            yield return new WaitForSecondsRealtime(0.05f); // greeting's entrance animation
+                                                              // (GreetingEntranceAnimationMs * 0.001
+                                                              // scale) finishing before WaitForAdvance
+                                                              // arms, plus margin
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro
