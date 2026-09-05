@@ -9,7 +9,7 @@ namespace OneBack.EditorTools
 {
     /// <summary>
     /// Replaces the tap-to-advance indicator's plain rectangle (an Image with no sprite, which UGUI
-    /// renders as a solid quad) with a downward-pointing gray triangle, per the user's reference
+    /// renders as a solid quad) with a downward-pointing white triangle, per the user's reference
     /// image. No triangle asset existed in the project, so this generates one procedurally - a
     /// filled isoceles triangle baked into a small PNG - rather than depending on external art.
     ///
@@ -63,7 +63,7 @@ namespace OneBack.EditorTools
             }
 
             image.sprite = sprite;
-            image.color = new Color(0.5f, 0.5f, 0.5f, 1f); // flat mid-gray, matching the reference image
+            image.color = Color.white;
             image.preserveAspect = true;
             EditorUtility.SetDirty(image);
 
@@ -117,10 +117,10 @@ namespace OneBack.EditorTools
         }
 
         /// <summary>
-        /// Renders the sprite as it will actually appear at runtime - gray-tinted, on a dark
-        /// ground - to a PNG. The raw generated PNG is white-on-transparent (the tint is applied
-        /// by the Image component, not baked in), which is invisible against a white background
-        /// and useless for a by-eye check; this shows the real result instead.
+        /// Renders the sprite as it will actually appear at runtime - white, on a dark ground - to
+        /// a PNG. The raw generated PNG is white-on-transparent (the tint is applied by the Image
+        /// component, not baked in), which is invisible against a white background and useless for
+        /// a by-eye check; this shows the real result instead.
         /// </summary>
         [MenuItem("OneBack/Render Advance Indicator Verification Screenshot")]
         public static void Verify()
@@ -163,7 +163,7 @@ namespace OneBack.EditorTools
             imageGO.transform.SetParent(canvasGO.transform, false);
             var image = imageGO.AddComponent<Image>();
             image.sprite = sprite;
-            image.color = new Color(0.5f, 0.5f, 0.5f, 1f);
+            image.color = Color.white;
             image.preserveAspect = true;
             var imageRect = imageGO.GetComponent<RectTransform>();
             imageRect.sizeDelta = new Vector2(180, 180);
