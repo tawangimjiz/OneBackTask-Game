@@ -83,7 +83,10 @@ namespace OneBack.EditorTools
             rect.pivot = new Vector2(0.5f, 0.5f);
 
             var image = curtainGO.GetComponent<Image>();
-            image.color = new Color(0.08f, 0.08f, 0.1f, 0.92f); // matches DialogueBox's own background
+            // Same hue as DialogueBox's own background, but FULLY opaque (a=1, not DialogueBox's
+            // 0.92) - unlike the box, this exists specifically to hide bright white prompt/button
+            // text underneath it, and even 8% bleed-through was visibly ghosting that text.
+            image.color = new Color(0.08f, 0.08f, 0.1f, 1f);
             image.raycastTarget = true;
 
             // Right before DialogueBox: renders above ResponsePanel/PromptText (occluding them),
