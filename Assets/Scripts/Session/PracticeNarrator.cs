@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using OneBack.Core;
 using OneBack.Presentation;
+using UnityEngine;
 
 namespace OneBack.Session
 {
@@ -14,6 +15,16 @@ namespace OneBack.Session
     {
         private readonly DialogueController _dialogue;
 
+        /// <summary>
+        /// Covers DialogueBox's + PromptText's combined footprint (see ScreenRefs.PracticeCurtain)
+        /// while Dobby is narrating, so the real response buttons - already made raycast-live by
+        /// TrialRunner.OpenPrompt() on its own, unmodified schedule, entirely independent of this
+        /// class - cannot be seen or tapped until Dobby has actually finished and the box has
+        /// hidden. TrialRunner itself is never touched: this only ever covers or uncovers something
+        /// it already set, never changes when or how it set it.
+        /// </summary>
+        private readonly GameObject _curtain;
+
         // Q{n}-D deliberately does NOT wait for a tap the way the Guided Tutorial's T-07 does:
         // TrialRunner's real, spec-6.4 response window starts on its own schedule, entirely
         // independent of this narration coroutine (SessionController runs the two in parallel and
@@ -25,13 +36,22 @@ namespace OneBack.Session
         private const int PromptVisibleMs = 1000;
         private const int DialogueCloseAnimationMs = 250;
 
-        public PracticeNarrator(DialogueController dialogue)
+        public PracticeNarrator(DialogueController dialogue, GameObject curtain)
         {
             _dialogue = dialogue ?? throw new ArgumentNullException(nameof(dialogue));
+            _curtain = curtain ?? throw new ArgumentNullException(nameof(curtain));
         }
 
         public IEnumerator NarrateReferenceThroughPrompt(TierConfig cfg, float timeScale)
         {
+            // Up for the whole narration, down only once the box has actually finished hiding -
+            // see the field comment. Set here rather than left to whatever state a previous trial's
+            // narration left it in, since that previous run may have been StopCoroutine'd mid-
+            // sequence (skips everything after its current yield, including this method's own
+            // SetActive(false) below - see ShowFeedback's defensive copy of that call for why this
+            // alone is not the only place it is turned off).
+            _curtain.SetActive(true);
+
             // All four beats type out (ShowTypedAndHoldMs), including Reference/Blank/Probe, whose
             // hold durations ARE cfg.ReferenceMs/BlankMs/ProbeMs - the same TierConfig values
             // TrialRunner uses for the real trial's stimulus timing - so typing time on top means
@@ -49,12 +69,22 @@ namespace OneBack.Session
 
             yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticePrompt, PromptVisibleMs, timeScale);
             yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, timeScale);
+
+            // Only now - box fully hidden - can the already-live response buttons and prompt text
+            // actually be seen or reached.
+            _curtain.SetActive(false);
             // Holds hidden here indefinitely — the caller (SessionController) stops this coroutine
             // once the real trial actually completes, since real response time varies per player.
         }
 
         public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)
         {
+            // Defensive copy of NarrateReferenceThroughPrompt's own SetActive(false): if the
+            // previous trial's narration was StopCoroutine'd before reaching that line (patient
+            // answered before Dobby finished), the curtain would otherwise stay up with nothing left
+            // to hide - that trial is already over, so there is nothing left for it to protect.
+            _curtain.SetActive(false);
+
             // ShowTypedAndHoldMs here too. SessionController runs this concurrently with its own
             // cfg.FeedbackMs-long wait and StopCoroutine's this coroutine once that elapses (see its
             // comment above the StartCoroutine call) - typing time pushes this coroutine's OWN total

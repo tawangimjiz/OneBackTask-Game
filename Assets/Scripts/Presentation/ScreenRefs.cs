@@ -99,6 +99,18 @@ namespace OneBack.Presentation
         public MascotPortraits Portraits;
 
         /// <summary>
+        /// Opaque, raycast-blocking cover shown only during the 4 practice trials, from the moment
+        /// Dobby's narration begins until it finishes hiding. PromptText's rect pokes slightly
+        /// above DialogueBox's own footprint (roughly y 420-540 vs. DialogueBox's y 0-448 in this
+        /// scene's 1600-tall reference resolution), so DialogueBox alone does not fully occlude it -
+        /// this sits between ResponsePanel and DialogueBox in sibling order, sized to cover both
+        /// DialogueBox's and PromptText's combined footprint, so neither the prompt text nor a tap
+        /// on the (already-live, per TrialRunner.OpenPrompt) response buttons can reach the patient
+        /// while Dobby is still talking. See PracticeNarrator.
+        /// </summary>
+        public GameObject PracticeCurtain;
+
+        /// <summary>
         /// Shows exactly one screen and hides the rest.
         ///
         /// The array is rebuilt on every call. That was measured against the real call sites
