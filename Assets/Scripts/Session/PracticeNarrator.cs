@@ -32,15 +32,20 @@ namespace OneBack.Session
 
         public IEnumerator NarrateReferenceThroughPrompt(TierConfig cfg, float timeScale)
         {
-            // Reference/Blank/Probe deliberately use the plain (instant-text) ShowAndHoldMs, not the
-            // typewriter-effect ShowTypedAndHoldMs: their hold durations ARE cfg.ReferenceMs/BlankMs/
-            // ProbeMs, the same TierConfig values TrialRunner uses for the real trial's stimulus
-            // timing, so adding typing time on top would make practice run longer than what the
-            // scored block actually presents. PracticePrompt has no such tie - PromptVisibleMs is
-            // this class's own fixed, non-patient-dependent constant - so it types out safely.
-            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeReference, cfg.ReferenceMs, timeScale);
-            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeBlank, cfg.BlankMs, timeScale);
-            yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.PracticeProbe, cfg.ProbeMs, timeScale);
+            // All four beats type out (ShowTypedAndHoldMs), including Reference/Blank/Probe, whose
+            // hold durations ARE cfg.ReferenceMs/BlankMs/ProbeMs - the same TierConfig values
+            // TrialRunner uses for the real trial's stimulus timing - so typing time on top means
+            // Dobby's line can now finish a little after TrialRunner has already moved the actual
+            // card on to its next phase. Accepted deliberately: this narration was already only
+            // "best-effort visual sync, not frame-locked" (class comment above), practice trials now
+            // have no response deadline of their own to protect (TrialRunner.Run's
+            // unlimitedResponseTime, set by SessionController only for practice), and the whole
+            // sequence below still finishes and hides well before a patient's own answer in the
+            // common case - it only ever gets cut short early by SessionController's StopCoroutine
+            // once the real trial actually completes, never by running too long.
+            yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticeReference, cfg.ReferenceMs, timeScale);
+            yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticeBlank, cfg.BlankMs, timeScale);
+            yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticeProbe, cfg.ProbeMs, timeScale);
 
             yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.PracticePrompt, PromptVisibleMs, timeScale);
             yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, timeScale);
@@ -50,12 +55,15 @@ namespace OneBack.Session
 
         public IEnumerator ShowFeedback(TrialOutcome outcome, TierConfig cfg, float timeScale)
         {
-            // Plain ShowAndHoldMs, not the typewriter-effect ShowTypedAndHoldMs: SessionController
-            // runs this concurrently with its own cfg.FeedbackMs-long wait and documents relying on
-            // both finishing at exactly that duration (see its comment above the StartCoroutine call
-            // here) - adding typing time on top would make SessionController's StopCoroutine cut this
-            // off mid-hold (or, on a short tier, mid-type) instead of letting it finish on its own.
-            yield return _dialogue.ShowAndHoldMs(FeedbackLine(outcome), cfg.FeedbackMs, timeScale);
+            // ShowTypedAndHoldMs here too. SessionController runs this concurrently with its own
+            // cfg.FeedbackMs-long wait and StopCoroutine's this coroutine once that elapses (see its
+            // comment above the StartCoroutine call) - typing time pushes this coroutine's OWN total
+            // past cfg.FeedbackMs, but every feedback line types out well within that window (the
+            // longest is under 1s of typing against a 2s FeedbackMs default), so in practice the text
+            // finishes typing and then just sits fully visible - exactly as before - until that same
+            // external StopCoroutine fires. It is that external cap, not this coroutine finishing on
+            // its own, that keeps the coaching beat and this line disappearing together.
+            yield return _dialogue.ShowTypedAndHoldMs(FeedbackLine(outcome), cfg.FeedbackMs, timeScale);
         }
 
         private static DialogueLine FeedbackLine(TrialOutcome outcome)

@@ -76,9 +76,13 @@ namespace OneBack.Presentation
             new DialogueLine(Speaker, "Talk1_cat",
                 "นี่คือไพ่ใบต่อไป\nลองเทียบกับใบที่เพิ่งเห็นดูนะ");
 
+        // No time-limit claim here (unlike the real trial's own PromptText, Strings.Prompt) -
+        // practice trials no longer carry a response deadline (TrialRunner.Run's
+        // unlimitedResponseTime, passed by SessionController only when practice is true), so a line
+        // promising "10 seconds" would now be false during practice.
         public static DialogueLine PracticePrompt =>
             new DialogueLine(Speaker, "Question_cat",
-                "เหมือนเดิมไหม? ใช่ หรือ ไม่ใช่\nมีเวลาสิบวินาทีนะ");
+                "เหมือนเดิมไหม? ใช่ หรือ ไม่ใช่\nตอบได้ตามสบายเลยนะ");
 
         // Feedback Bank
         public static DialogueLine FeedbackHit =>

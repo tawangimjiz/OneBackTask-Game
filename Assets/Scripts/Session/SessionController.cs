@@ -525,8 +525,11 @@ namespace OneBack.Session
                 if (practice)
                     narration = StartCoroutine(_narrator.NarrateReferenceThroughPrompt(_context.Config, _timeScale));
 
+                // Practice trials get no response deadline: unscored, and the point is to learn the
+                // mechanics without feeling rushed. Scored trials keep the real, timed window - only
+                // the timeout is affected, see TrialRunner.Run's own comment on the parameter.
                 TrialResult result = null;
-                yield return Runner.Run(schedule.Trials[i], r => result = r);
+                yield return Runner.Run(schedule.Trials[i], r => result = r, unlimitedResponseTime: practice);
 
                 if (narration != null) StopCoroutine(narration);
 

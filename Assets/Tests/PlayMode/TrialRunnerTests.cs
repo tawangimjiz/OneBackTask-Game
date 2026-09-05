@@ -449,6 +449,41 @@ namespace OneBack.Tests
         }
 
         /// <summary>
+        /// unlimitedResponseTime is for practice trials, which get no response deadline so the
+        /// patient can learn the mechanics without feeling rushed - see SessionController.RunBlock,
+        /// which passes practice's own flag through as this parameter. Same scenario as
+        /// NoResponseWithinTheWindowProducesAnOmission (nothing pressed, well past the scaled
+        /// timeout) but with the flag set: this must NOT time out into an Omission, and a press
+        /// after that point must still land as the response, still with a real, accurately-measured
+        /// reaction time - the flag removes only the deadline, not the measurement.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator UnlimitedResponseTimeNeverTimesOutIntoAnOmissionAndStillRecordsThePress()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.02f;   // 10000 ms timeout -> 200 ms, if it still applied
+
+            TrialResult result = null;
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r, unlimitedResponseTime: true));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return new WaitForSecondsRealtime(0.3f); // well past the scaled 200 ms timeout
+
+            Assert.IsNull(result, "a trial with unlimitedResponseTime must not time out on its own");
+            Assert.IsTrue(_runner.IsAwaitingResponse, "the response window must still be open");
+
+            yield return PastTheAnticipationThreshold();
+            _runner.SubmitAnswer(Answer.Yes);
+            while (result == null) yield return null;
+
+            Assert.AreEqual(Answer.Yes, result.Answer, "the late press must still be recorded");
+            Assert.AreNotEqual(TrialOutcome.Omission, result.Outcome);
+            Assert.Greater(result.ResponseTimeMs, 0,
+                "a real reaction time must still be measured - the flag removes the deadline, not " +
+                "the clock.");
+        }
+
+        /// <summary>
         /// The other end of the same clock. A press made in the frame the response window opens is
         /// physically impossible as a decision - human simple RT does not go below ~150 ms - so it
         /// must land in spec 6.6's Anticipation bucket and leave the valid pool, however correct the

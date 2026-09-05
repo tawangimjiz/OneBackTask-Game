@@ -844,7 +844,12 @@ namespace OneBack.Tests
 
             _controller.AdvanceFromGateForTests();
 
-            yield return WaitUntil(() => _controller.AllTrials.Count >= 1, "the first trial", 60f);
+            // Practice trials no longer time out on their own (TrialRunner.Run's
+            // unlimitedResponseTime, set for practice - see SessionController.RunBlock), so this
+            // test has to actively answer each prompt instead of waiting for the old
+            // response-window timeout to complete trials for it. The answer itself doesn't matter -
+            // this test only cares that trials accumulate and the snapshot changes.
+            yield return AnswerUntil(() => _controller.AllTrials.Count >= 1, "the first trial");
             // The stage happens in the same statement run as the trial being recorded.
             string afterFirst = _sink.LastStagedJson;
 
@@ -852,11 +857,30 @@ namespace OneBack.Tests
                 "nothing was staged after the first trial; a tab closed here would report nothing");
             StringAssert.Contains("\"session_status\":\"abandoned\"", afterFirst);
 
-            yield return WaitUntil(() => _controller.AllTrials.Count >= 3, "three trials", 60f);
+            yield return AnswerUntil(() => _controller.AllTrials.Count >= 3, "three trials");
             string afterThird = _sink.LastStagedJson;
 
             Assert.AreNotEqual(afterFirst, afterThird,
                 "the staged snapshot never changed, so it is staged once rather than continuously");
+
+            IEnumerator AnswerUntil(Func<bool> condition, string what)
+            {
+                float deadline = Time.realtimeSinceStartup + 60f;
+                while (!condition())
+                {
+                    if (Time.realtimeSinceStartup > deadline)
+                        Assert.Fail($"timed out waiting for {what}; phase={_controller.CurrentPhase}");
+
+                    if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
+                    {
+                        yield return PastTheAnticipationThreshold();
+                        if (_controller.Runner.IsAwaitingResponse)
+                            _controller.Runner.SubmitAnswer(Answer.No);
+                    }
+
+                    yield return null;
+                }
+            }
         }
 
         /// <summary>

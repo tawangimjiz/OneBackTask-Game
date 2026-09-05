@@ -239,7 +239,19 @@ namespace OneBack.Session
             AttachPressTargets();
         }
 
-        public IEnumerator Run(TrialPlan plan, Action<TrialResult> onComplete)
+        /// <summary>
+        /// Runs one trial. <paramref name="unlimitedResponseTime"/> - false by default, so every
+        /// existing caller keeps today's timed response window unchanged - removes ONLY the
+        /// response-window timeout below (spec 6.4/6.5's _cfg.ResponseTimeoutMs cutoff that would
+        /// otherwise classify a slow answer as an Omission). It touches nothing else this class
+        /// measures: the RT clock, SubmitAnswer, and Classify are all untouched, so a trial run this
+        /// way still reports a real, accurately-timed reaction time for however long the patient
+        /// actually took - it just never times out into an Omission on its own. Intended for
+        /// practice trials only (SessionController passes practice's own flag through here), which
+        /// are unscored, so removing the deadline there does not touch what the instrument measures.
+        /// </summary>
+        public IEnumerator Run(TrialPlan plan, Action<TrialResult> onComplete,
+            bool unlimitedResponseTime = false)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (_cfg == null || _cardView == null)
@@ -333,7 +345,9 @@ namespace OneBack.Session
                 ClockStartedFrameForTests = Time.frameCount;
                 IsAwaitingResponse = true;
 
-                double timeoutMs = _cfg.ResponseTimeoutMs * (double)TimeScaleForTests;
+                double timeoutMs = unlimitedResponseTime
+                    ? double.PositiveInfinity
+                    : _cfg.ResponseTimeoutMs * (double)TimeScaleForTests;
                 while (IsAwaitingResponse &&
                        _submitted == Answer.None &&
                        !_invalidated &&
