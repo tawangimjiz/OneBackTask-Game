@@ -71,7 +71,7 @@ namespace OneBack.Session
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard, TimeScale);
 
                 _cardView.ShowBack();
-                yield return _dialogue.ShowAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
+                yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
 
                 _cardView.ShowCard(probeIndex);
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard, TimeScale);

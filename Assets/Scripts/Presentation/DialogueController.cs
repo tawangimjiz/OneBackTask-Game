@@ -284,5 +284,28 @@ namespace OneBack.Presentation
             Show(line);
             yield return new WaitForSecondsRealtime(milliseconds / 1000f * timeScale);
         }
+
+        /// <summary>
+        /// ShowAndHoldMs, but the body text is typed out (see <see cref="TypeBody"/>) instead of
+        /// appearing all at once, and the <paramref name="milliseconds"/> hold does not start
+        /// counting until that reveal has fully finished - so the caller's auto-advance delay is
+        /// always full reading time on top of typing time, never partly eaten by it. For dialogue
+        /// that advances on its own (no tap), not <see cref="ShowAndWaitForAdvance"/>'s tap-gated
+        /// lines, which already block on WaitForAdvance until typing finishes.
+        ///
+        /// Deliberately NOT used for every ShowAndHoldMs caller: PracticeNarrator's
+        /// PracticeReference/PracticeBlank/PracticeProbe hold for cfg.ReferenceMs/BlankMs/ProbeMs -
+        /// the exact same TierConfig values TrialRunner uses for the real trial's stimulus timing -
+        /// and ShowFeedback holds for cfg.FeedbackMs, which SessionController's own comment on its
+        /// parallel coaching-beat wait documents as relying on finishing at exactly that duration.
+        /// Adding typing time on top of any of those would extend practice narration past the
+        /// pacing it exists to mirror, or truncate the feedback line when the caller stops it early.
+        /// </summary>
+        public IEnumerator ShowTypedAndHoldMs(DialogueLine line, int milliseconds, float timeScale)
+        {
+            Show(line);
+            yield return TypeBody(line.Text, timeScale);
+            yield return new WaitForSecondsRealtime(milliseconds / 1000f * timeScale);
+        }
     }
 }

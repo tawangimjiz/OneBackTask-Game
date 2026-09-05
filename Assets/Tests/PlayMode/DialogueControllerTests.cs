@@ -141,6 +141,35 @@ public class DialogueControllerTests
     }
 
     [UnityTest]
+    public IEnumerator ShowTypedAndHoldMs_HoldOnlyStartsAfterTypingFinishes()
+    {
+        var line = new DialogueLine("Dobby", "Happy_cat", "Ten chars!"); // 10 chars
+        const int holdMs = 100;
+
+        bool completed = false;
+        _host.StartCoroutine(RunThenFlag());
+        yield return null;
+
+        Assert.AreNotEqual(line.Text, _bodyText.text, "text should still be typing on the very first frame");
+
+        // 10 chars * 25ms typing = 250ms, plus margin - long enough for typing to finish but NOT for
+        // the 100ms hold on top of it, so this catches the hold starting to count too early (e.g.
+        // from the moment Show() runs instead of from when typing actually finishes).
+        yield return new WaitForSecondsRealtime(0.3f);
+        Assert.AreEqual(line.Text, _bodyText.text, "typing should have finished by now");
+        Assert.IsFalse(completed, "the hold should not have elapsed yet - it only starts once typing finishes");
+
+        yield return new WaitForSecondsRealtime(0.15f); // remaining hold time, plus margin
+        Assert.IsTrue(completed, "the hold should have elapsed once it actually started counting");
+
+        IEnumerator RunThenFlag()
+        {
+            yield return _controller.ShowTypedAndHoldMs(line, holdMs, 1f);
+            completed = true;
+        }
+    }
+
+    [UnityTest]
     public IEnumerator ShowAndWaitForAdvance_TypesTextBeforeAllowingAdvance()
     {
         var line = new DialogueLine("Dobby", "Happy_cat", "Hello there friend"); // 19 chars
