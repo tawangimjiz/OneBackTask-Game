@@ -352,13 +352,21 @@ namespace OneBack.Session
             yield return _tutorial.Run();
 #endif
 
-            yield return RunBlock(practice: true);
+            // A "yes, I've played before" answer to the tutorial's own have-you-played-before
+            // question (GuidedTutorialRunner.SkippedToScored) skips the 4 Practice trials and
+            // Closing entirely, straight to the Ready gate below and then the scored block. When
+            // Run() itself was skipped for tests, SkippedToScored is left at its default (false),
+            // so this still runs Practice/Closing exactly as before.
+            if (!_tutorial.SkippedToScored)
+            {
+                yield return RunBlock(practice: true);
 
 #if UNITY_INCLUDE_TESTS
-            if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
+                if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
 #else
-            yield return RunClosingDialogue();
+                yield return RunClosingDialogue();
 #endif
+            }
 
             CurrentPhase = Phase.Ready;
             _refs.Show(_refs.ReadyScreen);

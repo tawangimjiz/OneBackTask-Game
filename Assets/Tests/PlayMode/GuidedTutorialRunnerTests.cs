@@ -145,7 +145,14 @@ namespace OneBack.Tests
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro
-            yield return TapAndSettle(); // lead-in
+            yield return TapAndSettle(); // TutorialHavePlayedBefore (tap-gated too, like T-07)
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response
+                                                              // panel opens, plus margin
+
+            _noPress.RaisePressedForTests(); // "no" -> falls through into the walkthrough
+            yield return null;
+
+            yield return TapAndSettle(); // lead-in (the "no" answer's reply)
             yield return TapAndSettle(); // first card
             yield return new WaitForSecondsRealtime(0.05f); // 2000ms * 0.001 scale, plus margin
             yield return TapAndSettle(); // second card
@@ -163,6 +170,7 @@ namespace OneBack.Tests
 
             Assert.IsTrue(completed);
             Assert.IsFalse(_dialogueBox.activeSelf, "dialogue box should hide once the tutorial completes");
+            Assert.IsFalse(runner.SkippedToScored, "a \"no\" answer should not set SkippedToScored");
 
             IEnumerator RunThenFlag()
             {
@@ -195,7 +203,14 @@ namespace OneBack.Tests
 
             yield return TapAndSettle(); // greeting
             yield return TapAndSettle(); // self-intro
-            yield return TapAndSettle(); // lead-in
+            yield return TapAndSettle(); // TutorialHavePlayedBefore (tap-gated too, like T-07)
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response
+                                                              // panel opens, plus margin
+
+            _noPress.RaisePressedForTests(); // "no" -> falls through into the walkthrough
+            yield return null;
+
+            yield return TapAndSettle(); // lead-in (the "no" answer's reply)
             yield return TapAndSettle(); // first card (attempt 1)
             yield return new WaitForSecondsRealtime(0.05f);
             yield return TapAndSettle(); // second card (attempt 1)
@@ -223,6 +238,44 @@ namespace OneBack.Tests
             Assert.AreEqual(0, draws.Count,
                 "should have drawn exactly 5 random values across both attempts (3 for the " +
                 "mismatched first attempt, 2 for the matched retry)");
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Run_AnsweringYesToHavePlayedBeforeSkipsTheWalkthroughEntirely()
+        {
+            // No draws expected at all: DrawDemoPair must never be called once the patient skips
+            // straight to scored, so an empty queue makes an unexpected draw fail loudly (Dequeue
+            // on an empty Queue throws) rather than silently returning some other value.
+            var draws = new Queue<int>();
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+
+            yield return TapAndSettle(); // greeting
+            yield return TapAndSettle(); // self-intro
+            yield return TapAndSettle(); // TutorialHavePlayedBefore
+            yield return new WaitForSecondsRealtime(0.05f); // box fade-out before the response
+                                                              // panel opens, plus margin
+
+            Assert.IsFalse(completed, "should still be waiting for the have-you-played-before answer");
+
+            _yesPress.RaisePressedForTests(); // "yes" -> skip everything else
+            yield return null;
+
+            Assert.IsTrue(completed,
+                "a \"yes\" answer should complete Run() immediately, with no further taps needed");
+            Assert.IsTrue(runner.SkippedToScored);
+            Assert.IsFalse(_dialogueBox.activeSelf, "dialogue box should hide once skipped");
 
             IEnumerator RunThenFlag()
             {

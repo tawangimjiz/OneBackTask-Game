@@ -29,8 +29,17 @@ namespace OneBack.Presentation
             new DialogueLine(Speaker, "Talk1_cat",
                 "ฉันเป็นปรมาจารย์แมว\nจะมาสอนเล่นเกมจับคู่ไพ่ให้นะ");
 
+        // Yes/No, answered through the same real response panel as T-07 (GuidedTutorialRunner.Run):
+        // Yes skips the rest of the walkthrough, the 4 Practice trials, and Closing entirely,
+        // going straight to the 20 scored trials (SessionController checks
+        // GuidedTutorialRunner.SkippedToScored). No falls through to TutorialLeadIn below.
+        public static DialogueLine TutorialHavePlayedBefore =>
+            new DialogueLine(Speaker, "Question_cat", "เคยเล่นเกมนี้มาก่อนไหม?");
+
+        // Shown only after a "No" answer to TutorialHavePlayedBefore above - this IS that answer's
+        // reply ("งั้น..." = "well then...").
         public static DialogueLine TutorialLeadIn =>
-            new DialogueLine(Speaker, "Talk2_cat", "มาลองทำตัวอย่างจริงกันก่อนนะ");
+            new DialogueLine(Speaker, "Talk2_cat", "งั้นมาลองทำตัวอย่างจริงกันก่อนนะ");
 
         // "พลิกกลับ" ("turns over"), not "คว่ำ" ("face down"): TextMeshPro's
         // TMP_TextParsingUtilities.IsBaseGlyph() hardcodes which Thai characters count as

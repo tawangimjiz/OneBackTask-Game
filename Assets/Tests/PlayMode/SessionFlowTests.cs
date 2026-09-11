@@ -1041,10 +1041,12 @@ namespace OneBack.Tests
             yield return WaitUntil(() => _refs.DialogueBox.activeSelf,
                 "the Guided Tutorial's dialogue box to appear");
 
-            // T-01, T-02, T-03 (three plain advance taps), T-04 (first card), then the 2s*Scale gap
-            // beat, then T-06 (second card), then T-07 itself (the question line is tap-gated too,
-            // per docs/practice-tutorial-script.md's revised T-07: advance on tap, THEN the box
-            // fades out, THEN the real Yes/No buttons appear - see
+            // T-01, T-02 (two plain advance taps), the have-you-played-before question (answered
+            // "no" here so the walkthrough continues to T-07, which is this test's actual target),
+            // T-03, T-04 (first card), then the 2s*Scale gap beat, then T-06 (second card), then
+            // T-07 itself (the question line is tap-gated too, per
+            // docs/practice-tutorial-script.md's revised T-07: advance on tap, THEN the box fades
+            // out, THEN the real Yes/No buttons appear - see
             // GuidedTutorialRunner.Run/DialogueController.HideAnimated). Each tap here waits for the
             // body text to equal that beat's exact string rather than polling
             // DialogueAdvanceIndicator.activeSelf: Unity's coroutine engine can flatten a
@@ -1055,36 +1057,23 @@ namespace OneBack.Tests
             // be silently skipped the way a toggling boolean can. The gap beat (TutorialGap) is
             // time-gated, not tap-gated, so it is not in this list - waiting for the next tap's text
             // (SecondCard) naturally waits out the gap first.
-            string[] tapBeats =
-            {
-                MascotDialogueStrings.TutorialGreeting.Text,
-                MascotDialogueStrings.TutorialSelfIntro.Text,
-                MascotDialogueStrings.TutorialLeadIn.Text,
-                MascotDialogueStrings.TutorialFirstCard.Text,
-                MascotDialogueStrings.TutorialSecondCard.Text,
-                MascotDialogueStrings.TutorialQuestion.Text,
-            };
-            for (int i = 0; i < tapBeats.Length; i++)
-            {
-                string expected = tapBeats[i];
-                yield return WaitUntil(() => _refs.DialogueBodyText.text == expected,
-                    $"beat {i + 1} to be shown for tap {i + 1}");
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialGreeting.Text, waitForEntranceAnimation: true);
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialSelfIntro.Text);
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialHavePlayedBefore.Text);
 
-                // T-01 alone eases in (DialogueController.ShowAnimated - GuidedTutorialRunner's
-                // greeting entrance), so Show() setting the text and WaitForAdvance() actually
-                // starting are no longer guaranteed to land in the same frame the way every other
-                // beat's plain Show() does: the fade can take more than one frame depending on
-                // real elapsed time. Waiting for the indicator here (safe for exactly this one
-                // beat, since it is the box's very first activation - no prior toggle history to
-                // race against) confirms WaitForAdvance() has actually begun before tapping.
-                if (i == 0)
-                {
-                    yield return WaitUntil(() => _refs.DialogueAdvanceIndicator.activeSelf,
-                        "the greeting's entrance animation to finish and WaitForAdvance to start");
-                }
+            // The tap above only starts the box's fade-out; the response panel does not open until
+            // that finishes. Answering "no" continues into the walkthrough so T-07's own real
+            // raycast check below - the actual point of this test - is still reached.
+            yield return WaitUntil(() => _refs.ResponsePanel.blocksRaycasts,
+                "the have-you-played-before question to open the response panel");
+            _refs.NoPress.RaisePressedForTests();
+            yield return WaitUntil(() => !_refs.ResponsePanel.blocksRaycasts,
+                "the response panel to close after answering \"no\"");
 
-                Click(_refs.DialogueAdvanceButton);
-            }
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialLeadIn.Text);
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialFirstCard.Text);
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialSecondCard.Text);
+            yield return TapThroughBeat(MascotDialogueStrings.TutorialQuestion.Text);
 
             // The tap above only starts the box's fade-out (DialogueCloseAnimationMs); the response
             // panel does not open until that finishes, so this also waits out the animation.
@@ -1112,6 +1101,27 @@ namespace OneBack.Tests
 
             // Let the coroutine finish rather than leaving BeginSession running past the test.
             _refs.YesPress.RaisePressedForTests();
+
+            // T-01 alone eases in (DialogueController.ShowAnimated - GuidedTutorialRunner's
+            // greeting entrance), so Show() setting the text and WaitForAdvance() actually starting
+            // are no longer guaranteed to land in the same frame the way every other beat's plain
+            // Show() does: the fade can take more than one frame depending on real elapsed time.
+            // Waiting for the indicator here (safe only for that one beat, since it is the box's
+            // very first activation - no prior toggle history to race against) confirms
+            // WaitForAdvance() has actually begun before tapping.
+            IEnumerator TapThroughBeat(string expected, bool waitForEntranceAnimation = false)
+            {
+                yield return WaitUntil(() => _refs.DialogueBodyText.text == expected,
+                    $"\"{expected}\" to be shown");
+
+                if (waitForEntranceAnimation)
+                {
+                    yield return WaitUntil(() => _refs.DialogueAdvanceIndicator.activeSelf,
+                        "the greeting's entrance animation to finish and WaitForAdvance to start");
+                }
+
+                Click(_refs.DialogueAdvanceButton);
+            }
         }
 
         // ------------------------------------------------------------------ spec 9.3: the asset gate

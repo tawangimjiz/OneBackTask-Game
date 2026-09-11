@@ -69,7 +69,9 @@ memory).
 | --- | --- | --- | --- | --- |
 | T-01 | Dobby | `Greeting_cat` | "Hiya! I'm Dobby." | Advance on tap |
 | T-02 | Dobby | `Talk1_cat` | "I'm a cat master, who will teach\nyou to play the one-back task game." | Advance on tap |
-| T-03 | Dobby | `Talk2_cat` | "Let's learn with one real example first." | Advance on tap |
+| T-02a | Dobby | `Question_cat` | "Have you played this game before?" | Advance on tap, THEN box fades out, THEN Yes/No panel goes live (same tap-then-real-buttons pattern as T-07) → branches below |
+| T-02a-Yes | — | — | — | Answer = Yes → skip the rest of this walkthrough, the 4 Practice trials, and Closing entirely; go straight to the 20 scored trials (`GuidedTutorialRunner.SkippedToScored`) |
+| T-03 | Dobby | `Talk2_cat` | "Well then, let's try one real example first." | Answer = No → advance on tap. This line IS the reply to "no" - it only shows on that branch. |
 | T-04 | Dobby | `Spell_cat` | "Careful — the first card flips face\ndown before I ask. Answer from memory." | Card 1 starts to flip open (face-up) and holds. **Does not** advance to the next card until the player taps to advance. |
 | T-05 | Dobby | `Ball_cat` | "...and away it goes." | Auto, no tap needed: card 1 flips to its back; hold **2000 ms**; then auto-continue to T-06. |
 | T-06 | Dobby | `Spell_cat` | "The second card is coming.\nYou need to realize: is it the same?" | Card 2 starts to flip open (face-up) and holds. **Does not** advance until the player taps to advance. |

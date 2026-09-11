@@ -11,6 +11,9 @@ namespace OneBack.Session
     /// The single interactive walkthrough (script T-01..T-09): teaches the one-back mechanic with
     /// its own demo card pair, retrying with a fresh pair on a wrong answer, before the real
     /// 4-trial Practice block begins. Never touches SequenceGenerator or the real deck/answer key.
+    ///
+    /// After T-02, asks the patient whether they've played before (see SkippedToScored) - a "yes"
+    /// skips the rest of this class's own walkthrough entirely, straight to the scored trials.
     /// </summary>
     public sealed class GuidedTutorialRunner
     {
@@ -23,6 +26,16 @@ namespace OneBack.Session
         private readonly Func<int, int> _nextInt;
 
         public float TimeScale { get; set; } = 1f;
+
+        /// <summary>
+        /// True once Run() completes if the patient answered "yes" to TutorialHavePlayedBefore -
+        /// meaning the rest of the walkthrough, the 4 Practice trials, and Closing were all skipped,
+        /// straight to the 20 scored trials. False (the default) covers both "answered no, ran the
+        /// full walkthrough" and "Run() has not completed yet". SessionController reads this right
+        /// after yielding on Run() to decide whether to still run RunBlock(practice: true) and
+        /// RunClosingDialogue().
+        /// </summary>
+        public bool SkippedToScored { get; private set; }
 
         /// <summary>
         /// How long the dialogue box takes to fade out at T-07, after the player taps past the
@@ -56,9 +69,31 @@ namespace OneBack.Session
 
         public IEnumerator Run()
         {
+            SkippedToScored = false; // reset in case Run() is ever invoked more than once
+
             yield return _dialogue.ShowAnimatedAndWaitForAdvance(
                 MascotDialogueStrings.TutorialGreeting, GreetingEntranceAnimationMs, TimeScale);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro, TimeScale);
+
+            // "Have you played before?" - tap-gated like T-07, then the box fades out before the
+            // real Yes/No buttons appear underneath it, same reasoning as T-07 below. Yes skips
+            // everything else (see SkippedToScored's own doc comment); No falls through to
+            // TutorialLeadIn, which IS the reply to a "no" answer.
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialHavePlayedBefore, TimeScale);
+            yield return _dialogue.HideAnimated(DialogueCloseAnimationMs, TimeScale);
+            OpenResponsePanel();
+
+            Answer hasPlayedBefore = Answer.None;
+            yield return WaitForAnswer(a => hasPlayedBefore = a);
+            CloseResponsePanel();
+
+            if (hasPlayedBefore == Answer.Yes)
+            {
+                SkippedToScored = true;
+                _dialogue.Hide();
+                yield break;
+            }
+
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn, TimeScale);
 
             int? previousReference = null;
