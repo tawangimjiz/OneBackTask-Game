@@ -37,6 +37,19 @@ namespace OneBack.Session
         /// </summary>
         public bool SkippedToScored { get; private set; }
 
+        private bool _skipRequested;
+
+        /// <summary>
+        /// Signals a confirmed "yes" to the skip-tutorial confirmation (ScreenRefs.SkipButton,
+        /// SessionController.HandleSkipButtonPress). Checked cooperatively after every tap-gated
+        /// or timed beat below via CheckSkipAndFinish - never mid-wait for a real Yes/No answer -
+        /// so this never needs to interrupt WaitForAnswer() the way an external StopCoroutine
+        /// would, and so never risks leaking its event subscriptions or leaving ResponsePanel
+        /// raycast-live. SessionController's own skip button is disabled while a real answer is
+        /// pending for exactly this reason.
+        /// </summary>
+        public void RequestSkip() => _skipRequested = true;
+
         /// <summary>
         /// How long the dialogue box takes to fade out at T-07, after the player taps past the
         /// question and before the real Yes/No buttons appear underneath it - see
@@ -70,10 +83,14 @@ namespace OneBack.Session
         public IEnumerator Run()
         {
             SkippedToScored = false; // reset in case Run() is ever invoked more than once
+            _skipRequested = false;
 
             yield return _dialogue.ShowAnimatedAndWaitForAdvance(
                 MascotDialogueStrings.TutorialGreeting, GreetingEntranceAnimationMs, TimeScale);
+            if (CheckSkipAndFinish()) yield break;
+
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSelfIntro, TimeScale);
+            if (CheckSkipAndFinish()) yield break;
 
             // "Have you played before?" - tap-gated like T-07, then the box fades out before the
             // real Yes/No buttons appear underneath it, same reasoning as T-07 below. Yes skips
@@ -95,6 +112,7 @@ namespace OneBack.Session
             }
 
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialLeadIn, TimeScale);
+            if (CheckSkipAndFinish()) yield break;
 
             int? previousReference = null;
             while (true)
@@ -104,12 +122,15 @@ namespace OneBack.Session
 
                 _cardView.ShowCard(referenceIndex);
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialFirstCard, TimeScale);
+                if (CheckSkipAndFinish()) yield break;
 
                 _cardView.ShowBack();
                 yield return _dialogue.ShowTypedAndHoldMs(MascotDialogueStrings.TutorialGap, 2000, TimeScale);
+                if (CheckSkipAndFinish()) yield break;
 
                 _cardView.ShowCard(probeIndex);
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialSecondCard, TimeScale);
+                if (CheckSkipAndFinish()) yield break;
 
                 _cardView.ShowBack();
 
@@ -133,10 +154,25 @@ namespace OneBack.Session
                 }
 
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialWrong, TimeScale);
+                if (CheckSkipAndFinish()) yield break;
             }
+
+            if (CheckSkipAndFinish()) yield break; // reached only via the loop's own `break` above
 
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialReady, TimeScale);
             _dialogue.Hide();
+        }
+
+        /// <summary>
+        /// Checked after every beat above. Returns true (and finishes Run() the same way a "yes"
+        /// to TutorialHavePlayedBefore does) once RequestSkip() has been called; false otherwise.
+        /// </summary>
+        private bool CheckSkipAndFinish()
+        {
+            if (!_skipRequested) return false;
+            SkippedToScored = true;
+            _dialogue.Hide();
+            return true;
         }
 
         // excludeReference is the previous attempt's reference card, or null on the first attempt.

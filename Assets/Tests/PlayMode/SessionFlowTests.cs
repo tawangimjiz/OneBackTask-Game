@@ -1124,6 +1124,122 @@ namespace OneBack.Tests
             }
         }
 
+        // ------------------------------------------------------------------------- the skip button
+
+        /// <summary>
+        /// Pressing SkipButton during the Guided Tutorial, then confirming "yes", should skip the
+        /// rest of the walkthrough, the 4 Practice trials, and Closing entirely - the same
+        /// destination as answering "yes" to TutorialHavePlayedBefore (SkippedToScored). The skip
+        /// is picked up cooperatively at the tutorial's next checkpoint, not instantly - it never
+        /// interrupts the beat already on screen (T-01 here) - so this keeps tapping Dobby's
+        /// advance button, the same as a patient would anyway, until the tutorial actually ends.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator PressingSkipDuringTheGuidedTutorialAndConfirmingYesSkipsStraightToScored()
+        {
+            SessionController.SkipGuidedTutorialForTests = false;
+
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen");
+            ReleaseGateIfOpen();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Tutorial,
+                "the tutorial phase to start");
+            yield return WaitUntil(() => _refs.DialogueBox.activeSelf,
+                "the Guided Tutorial's dialogue box to appear");
+            Assert.IsTrue(_refs.SkipButton.gameObject.activeSelf,
+                "the skip button should be visible during the tutorial");
+
+            Click(_refs.SkipButton);
+            yield return WaitUntil(() => _refs.SkipConfirmPanel.activeSelf,
+                "the skip confirmation panel to open");
+            Assert.AreEqual(Strings.SkipConfirmQuestion(isTutorial: true), _refs.SkipConfirmText.text);
+
+            Click(_refs.SkipConfirmYesButton);
+            yield return WaitUntil(() => !_refs.SkipConfirmPanel.activeSelf,
+                "the confirm panel to close after answering");
+
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (_controller.CurrentPhase == SessionController.Phase.Tutorial)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("the tutorial never finished after the skip was confirmed");
+                AdvanceDobbyIfWaiting();
+                yield return null;
+            }
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Ready,
+                "the ready gate to open once the tutorial is skipped", 15f);
+
+            Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
+                "the skip button should hide once Tutorial/Practice are both behind us");
+            Assert.AreEqual(0, _controller.AllTrials.Count(t => t.Plan.IsPractice),
+                "skipping the tutorial via SkipButton should mean no practice trials ran either");
+        }
+
+        /// <summary>
+        /// Pressing SkipButton during Practice, then confirming "yes", should skip the remaining
+        /// Practice trials and Closing, straight to the Ready gate and then Scored. The skip is
+        /// picked up cooperatively at RunBlock's own per-trial loop boundary, not instantly -
+        /// whatever trial is currently in flight (if any - pressing this as soon as Practice
+        /// starts may catch none at all) still needs to be answered and finish normally first, so
+        /// this keeps answering trials exactly as normal until the scored block actually starts.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator PressingSkipDuringPracticeAndConfirmingYesSkipsStraightToScored()
+        {
+            _controller.BeginSession();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen");
+            ReleaseGateIfOpen();
+
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Practice,
+                "the practice phase to start");
+            Assert.IsTrue(_refs.SkipButton.gameObject.activeSelf,
+                "the skip button should be visible during practice");
+
+            Click(_refs.SkipButton);
+            yield return WaitUntil(() => _refs.SkipConfirmPanel.activeSelf,
+                "the skip confirmation panel to open");
+            Assert.AreEqual(Strings.SkipConfirmQuestion(isTutorial: false), _refs.SkipConfirmText.text);
+
+            Click(_refs.SkipConfirmYesButton);
+            yield return WaitUntil(() => !_refs.SkipConfirmPanel.activeSelf,
+                "the confirm panel to close after answering");
+
+            float deadline = Time.realtimeSinceStartup + 30f;
+            while (_controller.CurrentPhase != SessionController.Phase.Scored)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("never reached Scored after the skip was confirmed; " +
+                                $"phase={_controller.CurrentPhase}");
+
+                ReleaseGateIfOpen();
+                AdvanceDobbyIfWaiting();
+                if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
+                {
+                    yield return PastTheAnticipationThreshold();
+                    if (_controller.Runner.IsAwaitingResponse)
+                        _controller.Runner.SubmitAnswer(Answer.No);
+                }
+
+                yield return null;
+            }
+
+            Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
+                "the skip button should hide once Scored has started");
+            Assert.Less(_controller.AllTrials.Count(t => t.Plan.IsPractice), 4,
+                "skipping practice should leave fewer than 4 practice trials recorded");
+        }
+
         // ------------------------------------------------------------------ spec 9.3: the asset gate
 
         [UnityTest]

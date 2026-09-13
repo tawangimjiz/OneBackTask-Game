@@ -239,6 +239,11 @@ namespace OneBack.Tests
             // pinned in two places on purpose - one phrase, one concept, one thing to review.
             Assert.AreEqual("ข้อนี้ข้ามไป", Strings.Skipped);
             Assert.AreEqual("เร็วเกินไป", Strings.TooFast);
+
+            // Skip button (Guided Tutorial / Practice) and its confirmation question.
+            Assert.AreEqual("ข้าม", Strings.SkipButtonLabel);
+            Assert.AreEqual("ต้องการข้ามบทเรียนแนะนำหรือไม่?", Strings.SkipConfirmQuestion(true));
+            Assert.AreEqual("ต้องการข้ามแบบฝึกหัดหรือไม่?", Strings.SkipConfirmQuestion(false));
         }
 
         /// <summary>
@@ -334,6 +339,7 @@ namespace OneBack.Tests
             {
                 { typeof(int), new object[] { 1, 2, 1234567890 } },
                 { typeof(string), new object[] { "9. The Hermit" } },
+                { typeof(bool), new object[] { true, false } },
                 { typeof(TrialOutcome), outcomes.ToArray() },
             };
         }
@@ -479,6 +485,8 @@ namespace OneBack.Tests
                 "String ReadyTitle",
                 "String ScoreLabel",
                 "String Skipped",
+                "String SkipButtonLabel",
+                "String SkipConfirmQuestion(Boolean)",
                 "String SummaryCorrect(Int32, Int32)",
                 "String SummaryScore(Int32)",
                 "String SummaryTitle",

@@ -283,5 +283,52 @@ namespace OneBack.Tests
                 completed = true;
             }
         }
+
+        /// <summary>
+        /// RequestSkip() is checked cooperatively after each beat (CheckSkipAndFinish), never
+        /// mid-wait - so calling it mid-walkthrough must NOT complete Run() until the beat
+        /// currently showing is tapped through, and only THEN does the next checkpoint see the
+        /// flag and finish. This is what lets it never need to interrupt WaitForAnswer().
+        /// </summary>
+        [UnityTest]
+        public IEnumerator RequestSkip_DuringWalkthroughFinishesOnlyAtTheNextCheckpoint()
+        {
+            var draws = new Queue<int>(new[] { 3, 0 });
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+
+            yield return TapAndSettle(); // greeting
+            yield return TapAndSettle(); // self-intro
+            yield return TapAndSettle(); // TutorialHavePlayedBefore
+            yield return new WaitForSecondsRealtime(0.05f);
+
+            _noPress.RaisePressedForTests(); // continue into the walkthrough
+            yield return null;
+
+            yield return TapAndSettle(); // lead-in (now mid-walkthrough)
+
+            runner.RequestSkip();
+            Assert.IsFalse(completed,
+                "skip must not complete until the currently-showing beat (first card) is tapped " +
+                "through - it is not an interrupt");
+            Assert.IsFalse(runner.SkippedToScored);
+
+            yield return TapAndSettle(); // first card - the next checkpoint, picks up the skip
+
+            Assert.IsTrue(completed, "should have finished once the next checkpoint saw the flag");
+            Assert.IsTrue(runner.SkippedToScored);
+            Assert.IsFalse(_dialogueBox.activeSelf, "dialogue box should hide once skipped");
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
     }
 }

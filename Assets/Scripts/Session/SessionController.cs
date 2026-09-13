@@ -60,6 +60,7 @@ namespace OneBack.Session
         {
             Boot,
             Instructions,
+            Tutorial,
             Practice,
             Ready,
             Scored,
@@ -82,6 +83,19 @@ namespace OneBack.Session
         private bool _sessionEnded;
         private bool _started;
         private bool _gateButtonsWired;
+
+        /// <summary>
+        /// Set by <see cref="HandleSkipButtonPress"/> when the patient confirms "yes" to skipping
+        /// the 4 Practice trials. Checked at the TOP of RunBlock's per-trial loop (practice only,
+        /// never scored) so a confirmed skip never cuts a trial off mid-flight - it only ever
+        /// takes effect between trials, the same boundary <see cref="_pauseRequested"/> already
+        /// uses. Also checked right after RunBlock(practice: true) returns to decide whether to
+        /// still run RunClosingDialogue.
+        /// </summary>
+        private bool _skipPracticeRequested;
+
+        /// <summary>Guards against a second tap on SkipButton while a confirmation is already up.</summary>
+        private bool _skipConfirmInProgress;
 
         private DialogueController _dialogue;
         private GuidedTutorialRunner _tutorial;
@@ -265,6 +279,7 @@ namespace OneBack.Session
 
             if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.AddListener(ReleaseGate);
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(ReleaseGate);
+            if (_refs.SkipButton != null) _refs.SkipButton.onClick.AddListener(OnSkipButtonPressed);
 
             _gateButtonsWired = true;
         }
@@ -275,6 +290,7 @@ namespace OneBack.Session
 
             if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.RemoveListener(ReleaseGate);
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(ReleaseGate);
+            if (_refs.SkipButton != null) _refs.SkipButton.onClick.RemoveListener(OnSkipButtonPressed);
 
             _gateButtonsWired = false;
         }
@@ -291,6 +307,7 @@ namespace OneBack.Session
             CurrentPhase = Phase.Boot;
             _startedAt = DateTime.UtcNow;
             ClosePromptSurface();
+            HideSkipUI();
             _refs.Show(_refs.BootScreen);
 
             // Spec 9.3: fail at boot with the offending names, never mid-session. CardCatalog now
@@ -346,6 +363,12 @@ namespace OneBack.Session
             SetButtonLabel(_refs.YesButton, Strings.Yes);
             SetButtonLabel(_refs.NoButton, Strings.No);
 
+            // Visible for the whole Tutorial + Practice stretch (RunBlock(practice: true) flips
+            // CurrentPhase to Phase.Practice on its own below; SkipButton stays shown across that
+            // transition), hidden again before Ready/Scored - see HandleSkipButtonPress.
+            CurrentPhase = Phase.Tutorial;
+            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(true);
+
 #if UNITY_INCLUDE_TESTS
             if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
 #else
@@ -353,21 +376,28 @@ namespace OneBack.Session
 #endif
 
             // A "yes, I've played before" answer to the tutorial's own have-you-played-before
-            // question (GuidedTutorialRunner.SkippedToScored) skips the 4 Practice trials and
-            // Closing entirely, straight to the Ready gate below and then the scored block. When
-            // Run() itself was skipped for tests, SkippedToScored is left at its default (false),
-            // so this still runs Practice/Closing exactly as before.
+            // question, or a confirmed tap on SkipButton during the tutorial (both set
+            // GuidedTutorialRunner.SkippedToScored), skips the 4 Practice trials and Closing
+            // entirely, straight to the Ready gate below and then the scored block. When Run()
+            // itself was skipped for tests, SkippedToScored is left at its default (false), so
+            // this still runs Practice/Closing exactly as before.
             if (!_tutorial.SkippedToScored)
             {
                 yield return RunBlock(practice: true);
 
+                // A confirmed tap on SkipButton during Practice (picked up at RunBlock's own
+                // per-trial loop boundary) skips Closing too, straight to the Ready gate below.
+                if (!_skipPracticeRequested)
+                {
 #if UNITY_INCLUDE_TESTS
-                if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
+                    if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
 #else
-                yield return RunClosingDialogue();
+                    yield return RunClosingDialogue();
 #endif
+                }
             }
 
+            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
             CurrentPhase = Phase.Ready;
             _refs.Show(_refs.ReadyScreen);
             _refs.ReadyTitleText.text = Strings.ReadyTitle;
@@ -489,6 +519,7 @@ namespace OneBack.Session
             ClosePromptSurface();
 
             CurrentPhase = practice ? Phase.Practice : Phase.Scored;
+            if (practice) _skipPracticeRequested = false;
             _refs.Show(_refs.TrialScreen);
 
             SetButtonLabel(_refs.YesButton, Strings.Yes);
@@ -517,6 +548,11 @@ namespace OneBack.Session
 
             for (int i = 0; i < total; i++)
             {
+                // Checked between trials only - never mid-trial - so a confirmed skip never cuts
+                // off a trial that already has a card on screen or a response window open. See
+                // HandleSkipButtonPress and SkipButton's own Update()-driven interactable rule.
+                if (practice && _skipPracticeRequested) break;
+
                 _refs.CounterText.text = Strings.Counter(i + 1, total);
                 _refs.ScoreText.text = practice
                     ? string.Empty
@@ -769,16 +805,65 @@ namespace OneBack.Session
         /// <summary>Alias kept so existing tests read the way they were written.</summary>
         public void AdvanceFromGateForTests() => ReleaseGate();
 
+        private void OnSkipButtonPressed()
+        {
+            if (_skipConfirmInProgress) return;
+            StartCoroutine(HandleSkipButtonPress());
+        }
+
+        /// <summary>
+        /// Shows the skip confirmation modal (ScreenRefs.SkipConfirmPanel) and, on "yes", signals
+        /// the currently-running phase to skip: GuidedTutorialRunner.RequestSkip during the
+        /// tutorial, or <see cref="_skipPracticeRequested"/> during Practice. Neither takes effect
+        /// immediately - both are checked cooperatively at the next natural checkpoint (the beat
+        /// currently showing in the tutorial, or the trial currently in flight during Practice),
+        /// the same "never interrupt what's already in progress" contract
+        /// <see cref="_pauseRequested"/> already uses elsewhere in this class. This can be pressed
+        /// at any time, including while a real Yes/No prompt is open, without any special-casing:
+        /// it never touches that prompt's own state at all, only sets a flag something else reads
+        /// once that prompt naturally resolves.
+        /// </summary>
+        private IEnumerator HandleSkipButtonPress()
+        {
+            _skipConfirmInProgress = true;
+
+            bool isTutorial = CurrentPhase == Phase.Tutorial;
+            _refs.SkipConfirmText.text = Strings.SkipConfirmQuestion(isTutorial);
+            _refs.SkipConfirmPanel.SetActive(true);
+
+            bool? confirmedYes = null;
+            void OnYes() => confirmedYes = true;
+            void OnNo() => confirmedYes = false;
+            _refs.SkipConfirmYesButton.onClick.AddListener(OnYes);
+            _refs.SkipConfirmNoButton.onClick.AddListener(OnNo);
+
+            while (confirmedYes == null) yield return null;
+
+            _refs.SkipConfirmYesButton.onClick.RemoveListener(OnYes);
+            _refs.SkipConfirmNoButton.onClick.RemoveListener(OnNo);
+            _refs.SkipConfirmPanel.SetActive(false);
+
+            if (confirmedYes.Value)
+            {
+                if (isTutorial) _tutorial.RequestSkip();
+                else _skipPracticeRequested = true;
+            }
+
+            _skipConfirmInProgress = false;
+        }
+
         private void OnVisibilityChanged(bool visible)
         {
             if (visible) return;
             if (_sessionEnded) return;
 
-            // A blur during the Guided Tutorial (CurrentPhase is still Instructions there - see
-            // RunSession) falls through every branch below and is deliberately ignored: nothing is
-            // scored during the tutorial, and unlike TrialRunner, GuidedTutorialRunner has no
-            // pause/resume awareness to invalidate or resume into. This is a decision, not an
-            // accident of phase ordering - see SessionFlowTests.
+            // A blur during the Guided Tutorial (CurrentPhase is Phase.Tutorial there - see
+            // RunSession) falls through every branch below and is deliberately ignored: it is
+            // neither Practice nor Scored, _isPriming is never true during it, and
+            // Runner.IsTrialInFlight is false since TrialRunner never runs during the tutorial at
+            // all. Nothing is scored during the tutorial, and unlike TrialRunner,
+            // GuidedTutorialRunner has no pause/resume awareness to invalidate or resume into.
+            // This is a decision, not an accident of phase ordering - see SessionFlowTests.
 
             // Checked BEFORE Runner.IsTrialInFlight and the Practice/Scored branch below.
             // Priming runs INSIDE a Practice or Scored phase but before any trial has been asked
@@ -818,6 +903,21 @@ namespace OneBack.Session
             _refs.ResponsePanel.alpha = 0f;
             _refs.ResponsePanel.interactable = false;
             _refs.ResponsePanel.blocksRaycasts = false;
+        }
+
+        /// <summary>
+        /// SkipButton and SkipConfirmPanel are both saved ACTIVE in the scene, same as
+        /// DialogueBox/ResponsePanel - see ClosePromptSurface's own precedent - so this is what
+        /// actually hides them at runtime rather than relying on the saved scene state. Called
+        /// once at the very start of RunSession, before TrialScreen (their parent) is ever shown,
+        /// so neither is visible even for a single frame before SkipButton's own explicit
+        /// SetActive(true) at the start of the tutorial.
+        /// </summary>
+        private void HideSkipUI()
+        {
+            if (_refs == null) return;
+            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
+            if (_refs.SkipConfirmPanel != null) _refs.SkipConfirmPanel.SetActive(false);
         }
 
         private void Fail(string patientMessage, string logDetail)

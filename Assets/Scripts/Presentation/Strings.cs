@@ -66,6 +66,18 @@ namespace OneBack.Presentation
 
         public static string PracticeBadge => "แบบฝึกหัด";
 
+        /// <summary>Label for the skip button shown during the Guided Tutorial and Practice.</summary>
+        public static string SkipButtonLabel => "ข้าม";
+
+        /// <summary>
+        /// The skip-confirmation question, shown in a system modal separate from Dobby's own
+        /// dialogue box (SessionController.HandleSkipButtonPress) - not MascotDialogueStrings,
+        /// since this is a system confirm, not Dobby speaking.
+        /// </summary>
+        public static string SkipConfirmQuestion(bool isTutorial) => isTutorial
+            ? "ต้องการข้ามบทเรียนแนะนำหรือไม่?"
+            : "ต้องการข้ามแบบฝึกหัดหรือไม่?";
+
         public static string InstructionsTitle => "วิธีเล่น";
 
         public static string InstructionsBody(int nBack) => nBack >= 2

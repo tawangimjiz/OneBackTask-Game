@@ -99,6 +99,26 @@ namespace OneBack.Presentation
         public MascotPortraits Portraits;
 
         /// <summary>
+        /// Shown during the Guided Tutorial and the 4 Practice trials only (SessionController
+        /// toggles gameObject.activeSelf at the relevant phase transitions), never during Scored.
+        /// Always interactable while visible - pressing it, even mid-question, is always safe: see
+        /// SessionController.HandleSkipButtonPress's own comment on why it never needs to touch
+        /// whatever real Yes/No prompt might currently be open.
+        /// </summary>
+        [Header("Skip")]
+        public Button SkipButton;
+
+        /// <summary>
+        /// Modal confirm shown when SkipButton is pressed. Deliberately separate from DialogueBox
+        /// and ResponsePanel - not Dobby speaking, and not the measured Yes/No response - so it
+        /// never contends with either for state. Starts inactive in the saved scene.
+        /// </summary>
+        public GameObject SkipConfirmPanel;
+        public TMP_Text SkipConfirmText;
+        public Button SkipConfirmYesButton;
+        public Button SkipConfirmNoButton;
+
+        /// <summary>
         /// Shows exactly one screen and hides the rest.
         ///
         /// The array is rebuilt on every call. That was measured against the real call sites
