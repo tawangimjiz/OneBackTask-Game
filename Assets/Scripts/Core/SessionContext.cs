@@ -92,6 +92,32 @@ namespace OneBack.Core
         public TierConfig Config { get; private set; }
 
         /// <summary>
+        /// True once <see cref="OverrideTier"/> has been called - i.e. the effective tier came from
+        /// the Home screen's own tier picker rather than purely from the URL/default. Telemetry
+        /// honesty: <see cref="TierDefaulted"/> keeps meaning exactly what it always meant ("the URL
+        /// tier param was missing or invalid"), which stays true or false independently of whether
+        /// a patient later chose a different tier on Home - this is the separate fact of WHETHER
+        /// that choice happened at all.
+        /// </summary>
+        public bool TierChosenOnHomeScreen { get; private set; }
+
+        /// <summary>
+        /// Lets the Home screen's tier picker set the tier the session actually runs at, regardless
+        /// of what the URL requested - see structure.md's tier-selection decision. <paramref
+        /// name="tier"/> is resolved the same way every other tier number in this codebase is:
+        /// <see cref="TierConfig.ForTier"/> silently falls back to Tier 1 for anything it does not
+        /// recognise, so this can never leave <see cref="Config"/> null or pointing at a
+        /// nonsensical tier. Must be called before <see cref="EffectiveTier"/> is read for anything
+        /// that depends on it (GameScorer, TrialRunner, telemetry) - SessionController does this
+        /// while the Home gate is still open, before any of those are built.
+        /// </summary>
+        public void OverrideTier(int tier)
+        {
+            Config = TierConfig.ForTier(tier);
+            TierChosenOnHomeScreen = true;
+        }
+
+        /// <summary>
         /// Logged in telemetry so any session can be replayed exactly (spec 6.2). Non-negative, so
         /// it survives being written to a store that treats the sign bit as a flag.
         /// </summary>

@@ -244,6 +244,12 @@ namespace OneBack.Tests
             Assert.AreEqual("ข้าม", Strings.SkipButtonLabel);
             Assert.AreEqual("ต้องการข้ามบทเรียนแนะนำหรือไม่?", Strings.SkipConfirmQuestion(true));
             Assert.AreEqual("ต้องการข้ามแบบฝึกหัดหรือไม่?", Strings.SkipConfirmQuestion(false));
+
+            // Home screen: persistent header, and the three tier-picker button labels.
+            Assert.AreEqual("เกมจับคู่ไพ่", Strings.HomeTitle);
+            Assert.AreEqual("ง่าย", Strings.TierLabel(1));
+            Assert.AreEqual("กลาง", Strings.TierLabel(2));
+            Assert.AreEqual("ยาก", Strings.TierLabel(3));
         }
 
         /// <summary>
@@ -474,6 +480,7 @@ namespace OneBack.Tests
                 "String ErrorAssets",
                 "String ErrorMissingPatient",
                 "String FeedbackFor(TrialOutcome)",
+                "String HomeTitle",
                 "String IconFor(TrialOutcome)",
                 "String InstructionsBody(Int32)",
                 "String InstructionsTitle",
@@ -491,6 +498,7 @@ namespace OneBack.Tests
                 "String SummaryScore(Int32)",
                 "String SummaryTitle",
                 "String Timeout",
+                "String TierLabel(Int32)",
                 "String TooFast",
                 "String Wrong",
                 "String Yes",

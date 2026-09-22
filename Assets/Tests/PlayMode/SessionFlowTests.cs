@@ -1267,6 +1267,13 @@ namespace OneBack.Tests
         /// broke the original prompt doc, so the assertions are about POSITIONS in whatever deck the
         /// folder produced: the slot n places along is the same sprite as the first, which is the
         /// rule itself, and the rest are different.
+        ///
+        /// Alpha starts at 0, not 1: the Home screen hides the worked example behind the "how to
+        /// play" button by default (requirement: a button reveals it, not inline text/sprites shown
+        /// automatically), so this presses that button first - see
+        /// SessionController.ApplyInstructionsDetailVisibility. The sprite itself is still filled in
+        /// unconditionally at Home setup, before any reveal, which is what the sprite-non-null
+        /// assertions below are checking.
         /// </summary>
         [UnityTest]
         public IEnumerator TheInstructionsWorkedExampleIsFilledFromTheCardCatalogue()
@@ -1280,13 +1287,19 @@ namespace OneBack.Tests
             Assert.That(cards.Length, Is.GreaterThanOrEqualTo(3));
 
             foreach (var card in cards)
-            {
                 Assert.IsTrue(card.sprite != null,
                     $"{card.name} is still empty on the instructions screen");
+
+            Assert.AreEqual(0f, cards[0].color.a, 1e-3f,
+                "the worked example should start hidden behind the how-to-play button, not shown " +
+                "automatically");
+
+            Click(_refs.HowToPlayButton);
+
+            foreach (var card in cards)
                 Assert.AreEqual(1f, card.color.a, 1e-3f,
-                    $"{card.name} still carries the scene's placeholder tint, so the sprite draws " +
-                    "at ten percent opacity");
-            }
+                    $"{card.name} still carries the scene's placeholder tint after How To Play was " +
+                    "pressed, so the sprite draws at ten percent opacity");
 
             int n = _controller.Config.NBack;
             Assert.AreSame(cards[0].sprite, cards[n].sprite,

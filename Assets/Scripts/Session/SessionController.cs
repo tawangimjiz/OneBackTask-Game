@@ -7,6 +7,7 @@ using OneBack.Platform;
 using OneBack.Presentation;
 using OneBack.Telemetry;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace OneBack.Session
 {
@@ -96,6 +97,14 @@ namespace OneBack.Session
 
         /// <summary>Guards against a second tap on SkipButton while a confirmation is already up.</summary>
         private bool _skipConfirmInProgress;
+
+        /// <summary>
+        /// Whether the Home screen's "how to play" detail (InstructionsBodyText +
+        /// InstructionsExampleCards) is currently revealed. False on entry to Home - see
+        /// ApplyInstructionsDetailVisibility for why "hidden" means empty text / zero alpha rather
+        /// than SetActive(false).
+        /// </summary>
+        private bool _instructionsDetailVisible;
 
         private DialogueController _dialogue;
         private GuidedTutorialRunner _tutorial;
@@ -281,6 +290,11 @@ namespace OneBack.Session
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(ReleaseGate);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.AddListener(OnSkipButtonPressed);
 
+            if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.AddListener(OnTierEasyPressed);
+            if (_refs.TierMediumButton != null) _refs.TierMediumButton.onClick.AddListener(OnTierMediumPressed);
+            if (_refs.TierHardButton != null) _refs.TierHardButton.onClick.AddListener(OnTierHardPressed);
+            if (_refs.HowToPlayButton != null) _refs.HowToPlayButton.onClick.AddListener(OnHowToPlayPressed);
+
             _gateButtonsWired = true;
         }
 
@@ -291,6 +305,11 @@ namespace OneBack.Session
             if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.RemoveListener(ReleaseGate);
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(ReleaseGate);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.RemoveListener(OnSkipButtonPressed);
+
+            if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.RemoveListener(OnTierEasyPressed);
+            if (_refs.TierMediumButton != null) _refs.TierMediumButton.onClick.RemoveListener(OnTierMediumPressed);
+            if (_refs.TierHardButton != null) _refs.TierHardButton.onClick.RemoveListener(OnTierHardPressed);
+            if (_refs.HowToPlayButton != null) _refs.HowToPlayButton.onClick.RemoveListener(OnHowToPlayPressed);
 
             _gateButtonsWired = false;
         }
@@ -333,26 +352,50 @@ namespace OneBack.Session
             }
 
             Sink = Sink ?? new UnityWebRequestSink(EndpointBaseUrl);
+
+            // Tier-independent half of the rig FIRST - see BuildDialogueAndCardRig's own comment
+            // for why DialogueController.Bind (which hides DialogueBox/DialogueAdvanceIndicator)
+            // must run before the Home screen ever appears, not after its gate releases.
+            BuildDialogueAndCardRig();
+
+            // A throwaway GameScorer, good only until the Home gate below re-creates it with
+            // whatever tier the patient actually picked - BuildPayload (used by StageAbandonSnapshot
+            // just below) reads _gameScorer.TotalPoints/BestStreak, and nothing has been scored yet
+            // either way, so recreating it after the real tier is known costs nothing.
             _gameScorer = new GameScorer(_context.Config);
 
-            BuildRunner();
-
             // Staged ONCE HERE as well as after every trial. Until this round nothing was staged
-            // until the first trial COMPLETED, so a tab closed on the instructions screen or during
-            // trial 1 beaconed nothing at all - not even the patient identity - which is the window
-            // spec 9.3's "partial data beats none" is least able to afford to lose.
+            // until the first trial COMPLETED, so a tab closed on the Home screen or during trial 1
+            // beaconed nothing at all - not even the patient identity - which is the window spec
+            // 9.3's "partial data beats none" is least able to afford to lose. Staged with
+            // whatever tier the URL/default resolved to; if the patient changes it on Home before
+            // the first trial runs, the per-trial restage (RunBlock) catches up - see
+            // AnAbandonSnapshotIsRestagedAsTrialsAccumulate.
             StageAbandonSnapshot();
 
             // STARTED, NOT AWAITED. See the class comment and spec 9.2.
             if (Sink is UnityWebRequestSink realSink) StartCoroutine(realSink.FlushQueue());
 
+            // Home screen: title, tier picker (defaulted to whatever the URL/default already
+            // resolved to - see structure.md's tier-selection decision, the picker can still
+            // override it), and the "how to play" reveal. GameScorer/TrialRunner.Bind wait until
+            // AFTER the gate below - they read _context.Config, which a tier button tap can still
+            // change while this screen is up.
             CurrentPhase = Phase.Instructions;
             _refs.Show(_refs.InstructionsScreen);
-            _refs.InstructionsTitleText.text = Strings.InstructionsTitle;
-            _refs.InstructionsBodyText.text = Strings.InstructionsBody(_context.Config.NBack);
+            _refs.InstructionsTitleText.text = Strings.HomeTitle;
             SetButtonLabel(_refs.InstructionsButton, Strings.ReadyButton);
+            SetTierButtonLabels();
+            UpdateTierButtonHighlights(_context.Config.Tier);
             ShowTheWorkedExample();
+            _instructionsDetailVisible = false;
+            ApplyInstructionsDetailVisibility();
             yield return WaitForGate();
+
+            // The tier is now final - whatever the patient left selected (the URL/default value if
+            // they never touched the picker, or their own choice if they did).
+            _gameScorer = new GameScorer(_context.Config);
+            BuildRunner();
 
             _refs.Show(_refs.TrialScreen);
 
@@ -467,17 +510,117 @@ namespace OneBack.Session
             }
         }
 
-        private void BuildRunner()
+        /// <summary>
+        /// Hides the worked example by making it invisible, NOT by SetActive(false) - see
+        /// ApplyInstructionsDetailVisibility for why. Sprites are left as whatever they were; they
+        /// cannot be seen at zero alpha either way, and ShowTheWorkedExample overwrites them the
+        /// next time the detail is revealed.
+        /// </summary>
+        private void HideTheWorkedExample()
+        {
+            var slots = _refs.InstructionsExampleCards;
+            if (slots == null) return;
+
+            foreach (var slot in slots)
+                if (slot != null) slot.color = new Color(1f, 1f, 1f, 0f);
+        }
+
+        /// <summary>
+        /// Applies <see cref="_instructionsDetailVisible"/> to InstructionsBodyText and
+        /// InstructionsExampleCards.
+        ///
+        /// Deliberately never SetActive()s either: MainGameSceneTests.
+        /// AScenewideSweepSeesOneScreenOfSixUnlessItPassesIncludeInactive pins that every label
+        /// reachable from a screen's own root starts on an ACTIVE GameObject in the saved scene, so
+        /// an inactive-by-default body/example-card would fail that guard the moment the scene is
+        /// re-saved from a build that ran this code. "Hidden" here means empty text and zero alpha
+        /// instead - same visible result, same underlying GameObjects, always active.
+        /// </summary>
+        private void ApplyInstructionsDetailVisibility()
+        {
+            if (_instructionsDetailVisible)
+            {
+                _refs.InstructionsBodyText.text = Strings.InstructionsBody(_context.Config.NBack);
+                ShowTheWorkedExample();
+            }
+            else
+            {
+                _refs.InstructionsBodyText.text = string.Empty;
+                HideTheWorkedExample();
+            }
+        }
+
+        private void OnHowToPlayPressed()
+        {
+            _instructionsDetailVisible = !_instructionsDetailVisible;
+            ApplyInstructionsDetailVisibility();
+        }
+
+        private void SetTierButtonLabels()
+        {
+            SetButtonLabel(_refs.TierEasyButton, Strings.TierLabel(1));
+            SetButtonLabel(_refs.TierMediumButton, Strings.TierLabel(2));
+            SetButtonLabel(_refs.TierHardButton, Strings.TierLabel(3));
+        }
+
+        private void OnTierEasyPressed() => OnTierButtonPressed(1);
+        private void OnTierMediumPressed() => OnTierButtonPressed(2);
+        private void OnTierHardPressed() => OnTierButtonPressed(3);
+
+        /// <summary>
+        /// The Home screen's tier picker always wins - see SessionContext.OverrideTier and
+        /// structure.md's tier-selection decision. Refreshes the worked example and body text too:
+        /// both read _context.Config.NBack, so a tier change while the detail is already revealed
+        /// must not leave stale copy from the previous tier on screen.
+        /// </summary>
+        private void OnTierButtonPressed(int tier)
+        {
+            if (_context == null) return;
+
+            _context.OverrideTier(tier);
+            UpdateTierButtonHighlights(tier);
+            ApplyInstructionsDetailVisibility();
+        }
+
+        private static readonly Color TierSelectedColor = new Color(0.85f, 0.45f, 0.15f, 1f);
+        private static readonly Color TierUnselectedColor = new Color(0.20f, 0.20f, 0.26f, 0.92f);
+
+        private void UpdateTierButtonHighlights(int selectedTier)
+        {
+            SetTierButtonSelected(_refs.TierEasyButton, selectedTier == 1);
+            SetTierButtonSelected(_refs.TierMediumButton, selectedTier == 2);
+            SetTierButtonSelected(_refs.TierHardButton, selectedTier == 3);
+        }
+
+        private static void SetTierButtonSelected(Button button, bool selected)
+        {
+            if (button == null) return;
+            var image = button.GetComponent<Image>();
+            if (image != null) image.color = selected ? TierSelectedColor : TierUnselectedColor;
+        }
+
+        /// <summary>
+        /// The part of the rig that does NOT depend on the final tier - CardView's card display,
+        /// DialogueController (whose Bind() call hides DialogueBox/DialogueAdvanceIndicator - see
+        /// its own comment), the Guided Tutorial runner, and PracticeNarrator. DeckSize is the one
+        /// number GuidedTutorialRunner reads off _context.Config, and it is 22 on every tier
+        /// TierConfig.ForTier produces, so building this before the Home tier picker's gate opens
+        /// is safe.
+        ///
+        /// Split out from <see cref="BuildRunner"/> so DialogueController.Bind can run BEFORE the
+        /// Home screen ever appears, exactly as early as it always did. It used to be bundled with
+        /// TrialRunner.Bind in one method that only ran after the (then instructions-only) gate -
+        /// which was harmless while that gate opened in the same frame BeginSession() did, but
+        /// moving the Home tier picker in front of it introduced real frames where the saved
+        /// scene's own DialogueAdvanceIndicator active-state (true) was visible before Bind() ever
+        /// got to force it false, and PlayMode helpers that poll that indicator every frame (e.g.
+        /// SessionFlowTests.AdvanceDobbyIfWaiting) took that as "Dobby is waiting for a tap" while
+        /// TrialScreen - and therefore DialogueBox - was still inactive underneath.
+        /// </summary>
+        private void BuildDialogueAndCardRig()
         {
             CardView = gameObject.GetComponent<CardView>() ?? gameObject.AddComponent<CardView>();
             CardView.Bind(_refs.CardImage, _refs.Catalog);
-
-            Runner = gameObject.GetComponent<TrialRunner>() ?? gameObject.AddComponent<TrialRunner>();
-            Runner.Bind(_refs, _context.Config, CardView);
-
-#if UNITY_INCLUDE_TESTS
-            Runner.TimeScaleForTests = _timeScale;
-#endif
 
             _dialogue = new DialogueController();
             _dialogue.Bind(_refs.DialogueBox, _refs.DialogueNameText, _refs.DialoguePortraitImage,
@@ -491,6 +634,21 @@ namespace OneBack.Session
             };
 
             _narrator = new PracticeNarrator(_dialogue, _refs.ResponsePanel, _refs.PromptText);
+        }
+
+        /// <summary>
+        /// The tier-dependent half: TrialRunner.Bind needs the FINAL TierConfig, so this must run
+        /// after the Home screen's gate has released - see <see cref="BuildDialogueAndCardRig"/>
+        /// for the half that does not.
+        /// </summary>
+        private void BuildRunner()
+        {
+            Runner = gameObject.GetComponent<TrialRunner>() ?? gameObject.AddComponent<TrialRunner>();
+            Runner.Bind(_refs, _context.Config, CardView);
+
+#if UNITY_INCLUDE_TESTS
+            Runner.TimeScaleForTests = _timeScale;
+#endif
         }
 
         /// <summary>

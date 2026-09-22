@@ -80,6 +80,26 @@ namespace OneBack.Presentation
 
         public static string InstructionsTitle => "วิธีเล่น";
 
+        /// <summary>Persistent header on the Home screen, distinct from InstructionsTitle above -
+        /// that phrase is reserved for the "how to play" reveal button itself (spec: requirement 2
+        /// asks for a BUTTON, not inline text shown by default), so the always-visible header needs
+        /// its own words rather than repeating the button's own label for free.</summary>
+        public static string HomeTitle => "เกมจับคู่ไพ่";
+
+        /// <summary>Label for one of the three tier buttons on the Home screen. Unrecognised values
+        /// fall back to the Tier 1 label, matching TierConfig.ForTier's own "bad tier never stops
+        /// the patient playing" rule (spec 9.3) - though every real call site only ever passes 1,
+        /// 2 or 3, the three tier button IDs SessionController wires.</summary>
+        public static string TierLabel(int tier)
+        {
+            switch (tier)
+            {
+                case 2: return "กลาง";
+                case 3: return "ยาก";
+                default: return "ง่าย";
+            }
+        }
+
         public static string InstructionsBody(int nBack) => nBack >= 2
             ? "ไพ่จะปรากฏทีละใบ\n" +
               "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +

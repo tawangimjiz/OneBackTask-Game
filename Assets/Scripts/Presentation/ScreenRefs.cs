@@ -78,6 +78,26 @@ namespace OneBack.Presentation
         /// </summary>
         public Button InstructionsButton;
 
+        /// <summary>
+        /// The Home screen's tier picker - three buttons, one per TierConfig.ForTier tier.
+        /// SessionController highlights whichever one matches the currently-selected tier (starting
+        /// from whatever the URL/default already resolved to) and calls
+        /// SessionContext.OverrideTier when the patient taps a different one. See structure.md's
+        /// tier-selection decision: the Home picker always wins, even when the URL named a tier.
+        /// </summary>
+        public Button TierEasyButton;
+        public Button TierMediumButton;
+        public Button TierHardButton;
+
+        /// <summary>
+        /// Reveals/hides InstructionsBodyText and InstructionsExampleCards. Deliberately does NOT
+        /// SetActive() either of them: MainGameSceneTests.AScenewideSweepSeesOneScreenOfSixUnless...
+        /// pins that every label reachable from a screen's root starts on an ACTIVE GameObject, so
+        /// "hidden by default" here means empty text / zero alpha, toggled at runtime by
+        /// SessionController - see ApplyInstructionsDetailVisibility.
+        /// </summary>
+        public Button HowToPlayButton;
+
         public TMP_Text ReadyTitleText;
         public Button ReadyButton;
 
