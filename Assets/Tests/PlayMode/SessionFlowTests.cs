@@ -1128,11 +1128,12 @@ namespace OneBack.Tests
 
         /// <summary>
         /// Pressing SkipButton during the Guided Tutorial, then confirming "yes", should skip the
-        /// rest of the walkthrough, the 4 Practice trials, and Closing entirely - the same
-        /// destination as answering "yes" to TutorialHavePlayedBefore (SkippedToScored). The skip
-        /// is picked up cooperatively at the tutorial's next checkpoint, not instantly - it never
-        /// interrupts the beat already on screen (T-01 here) - so this keeps tapping Dobby's
-        /// advance button, the same as a patient would anyway, until the tutorial actually ends.
+        /// rest of the walkthrough, the 4 Practice trials, Closing, and the Ready screen entirely -
+        /// straight into the scored block, with only the one-line C-03 heads-up in between. The
+        /// confirm cuts whatever beat is on screen (T-01 here) short instantly
+        /// (DialogueController.SkipCurrentLine) rather than waiting for a real tap on it first, so
+        /// no further AdvanceDobbyIfWaiting taps are needed to clear the tutorial - only the one
+        /// tap on the C-03 heads-up itself.
         /// </summary>
         [UnityTest]
         public IEnumerator PressingSkipDuringTheGuidedTutorialAndConfirmingYesSkipsStraightToScored()
@@ -1163,6 +1164,7 @@ namespace OneBack.Tests
             yield return WaitUntil(() => !_refs.SkipConfirmPanel.activeSelf,
                 "the confirm panel to close after answering");
 
+            // No Ready screen in between: this taps only the C-03 heads-up line itself.
             float deadline = Time.realtimeSinceStartup + 20f;
             while (_controller.CurrentPhase == SessionController.Phase.Tutorial)
             {
@@ -1173,8 +1175,8 @@ namespace OneBack.Tests
             }
 
             yield return WaitUntil(
-                () => _controller.CurrentPhase == SessionController.Phase.Ready,
-                "the ready gate to open once the tutorial is skipped", 15f);
+                () => _controller.CurrentPhase == SessionController.Phase.Scored,
+                "the scored block to start once the tutorial is skipped, with no Ready screen", 15f);
 
             Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
                 "the skip button should hide once Tutorial/Practice are both behind us");

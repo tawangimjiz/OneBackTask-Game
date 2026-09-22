@@ -378,18 +378,19 @@ namespace OneBack.Session
             // A "yes, I've played before" answer to the tutorial's own have-you-played-before
             // question, or a confirmed tap on SkipButton during the tutorial (both set
             // GuidedTutorialRunner.SkippedToScored), skips the 4 Practice trials and the full
-            // Closing beat, straight to the Ready gate below and then the scored block - but still
-            // gets the one-line "twenty real cards now" heads-up (RunSkipClosingDialogue) so the
-            // patient isn't dropped on Ready with no transition at all. When Run() itself was
-            // skipped for tests, SkippedToScored is left at its default (false), so this still
-            // runs Practice/Closing exactly as before.
+            // Closing beat entirely - straight into the scored block, with only the one-line
+            // "twenty real cards now" heads-up (RunSkipClosingDialogue) so the patient isn't
+            // dropped into it with no transition at all. Same for a confirmed SkipButton tap
+            // during Practice. Neither case shows the Ready screen: the patient just told the game
+            // to skip ahead, so asking "ready to begin?" right after is asking the same question
+            // twice. When Run() itself was skipped for tests, SkippedToScored is left at its
+            // default (false), so this still runs Practice/Closing/Ready exactly as before.
+            bool skippedStraightIn = _tutorial.SkippedToScored;
+
             if (!_tutorial.SkippedToScored)
             {
                 yield return RunBlock(practice: true);
 
-                // A confirmed tap on SkipButton during Practice (picked up at RunBlock's own
-                // per-trial loop boundary) skips the rest of Closing too - same one-line heads-up
-                // instead.
                 if (!_skipPracticeRequested)
                 {
 #if UNITY_INCLUDE_TESTS
@@ -400,6 +401,7 @@ namespace OneBack.Session
                 }
                 else
                 {
+                    skippedStraightIn = true;
 #if UNITY_INCLUDE_TESTS
                     if (!SkipGuidedTutorialForTests) yield return RunSkipClosingDialogue();
 #else
@@ -417,11 +419,15 @@ namespace OneBack.Session
             }
 
             if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
-            CurrentPhase = Phase.Ready;
-            _refs.Show(_refs.ReadyScreen);
-            _refs.ReadyTitleText.text = Strings.ReadyTitle;
-            SetButtonLabel(_refs.ReadyButton, Strings.ReadyButton);
-            yield return WaitForGate();
+
+            if (!skippedStraightIn)
+            {
+                CurrentPhase = Phase.Ready;
+                _refs.Show(_refs.ReadyScreen);
+                _refs.ReadyTitleText.text = Strings.ReadyTitle;
+                SetButtonLabel(_refs.ReadyButton, Strings.ReadyButton);
+                yield return WaitForGate();
+            }
 
             yield return RunBlock(practice: false);
 
@@ -877,7 +883,17 @@ namespace OneBack.Session
 
             if (confirmedYes.Value)
             {
-                if (isTutorial) _tutorial.RequestSkip();
+                if (isTutorial)
+                {
+                    _tutorial.RequestSkip();
+
+                    // Cuts whatever Dobby line is on screen right now short (typing and/or the
+                    // tap-wait) instead of making the patient tap through it first - Practice's
+                    // skip stays cooperative-at-the-next-trial-boundary (RunBlock's own loop),
+                    // since that flag sits in front of a real, currently-running TrialRunner
+                    // measurement rather than just narration.
+                    _dialogue.SkipCurrentLine();
+                }
                 else _skipPracticeRequested = true;
             }
 

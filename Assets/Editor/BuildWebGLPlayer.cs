@@ -46,15 +46,20 @@ namespace OneBack.EditorTools
         /// committed project state matches what was reasoned about rather than what the plan
         /// typed.
         ///
-        /// A2 - TEMPLATE: kept as the built-in "APPLICATION:Default". No
-        /// "Assets/WebGLTemplates" directory was created. The host-page JS-bridge global that
-        /// WebBridge.GetHostPageContext reads (window.oneBackPatientContext) does not require a
-        /// custom Unity template to exist - a clinic wrapping the build in their own host page
-        /// sets that global in their own HTML before the loader script runs, and a deployment
-        /// that just serves the generated index.html directly uses the URL query-string channel
-        /// instead, which needs no template changes at all. Setting this line explicitly (even
-        /// though it already matches ProjectSettings.asset) makes the decision visible here rather
-        /// than only in a comment on this method.
+        /// A2 - TEMPLATE: "PROJECT:OneBack" (Assets/WebGLTemplates/OneBack), forked from the
+        /// built-in "APPLICATION:Default" with one change - the game canvas always fills the
+        /// browser viewport instead of sitting in a small fixed-size window that needs a manual
+        /// click on a fullscreen button, which is what Default did on every non-phone user agent.
+        /// A tablet browser is this instrument's only real deployment target and its CanvasScaler
+        /// is already sized for whatever viewport it gets (spec 5.1/5.2), so a windowed desktop
+        /// presentation was never the intended experience - see
+        /// Assets/WebGLTemplates/OneBack/index.html for the fork's own comment.
+        ///
+        /// This still does not depend on a custom template existing for the reason the original
+        /// note here was about: the host-page JS-bridge global WebBridge.GetHostPageContext reads
+        /// (window.oneBackPatientContext) is set by a clinic's own host HTML before the loader
+        /// script runs, and a deployment that just serves the generated index.html directly uses
+        /// the URL query-string channel instead - neither reads anything from this template.
         ///
         /// A3 - EXCEPTIONS: measured both ways. ExplicitlyThrownExceptionsOnly produced a
         /// 24,910,880-byte build; FullWithoutStacktrace produced 25,215,091 bytes - a 304,211-byte
@@ -80,7 +85,7 @@ namespace OneBack.EditorTools
         /// </summary>
         private static void ConfigureForTask16()
         {
-            PlayerSettings.WebGL.template = "APPLICATION:Default";
+            PlayerSettings.WebGL.template = "PROJECT:OneBack";
 
             string exceptionMode = Environment.GetEnvironmentVariable("ONEBACK_WEBGL_EXCEPTIONS");
             PlayerSettings.WebGL.exceptionSupport =

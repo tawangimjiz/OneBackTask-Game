@@ -32,6 +32,18 @@ namespace OneBack.Presentation
         private bool _advanceReady;
         private bool _advanceRequested;
 
+        /// <summary>
+        /// One-shot cut for whatever line is on screen right now - set by <see cref="SkipCurrentLine"/>,
+        /// consumed by the first of <see cref="TypeBody"/>/<see cref="WaitForAdvance"/>/
+        /// <see cref="ShowAnimated"/> that is actually running, then cleared so the NEXT line (e.g.
+        /// SessionController's C-03 heads-up after a confirmed skip) still needs its own real tap.
+        /// Exists so a patient who confirms "skip" mid-line does not also have to tap through
+        /// whatever Dobby happened to be saying at that moment first.
+        /// </summary>
+        private bool _skipCurrentLine;
+
+        public void SkipCurrentLine() => _skipCurrentLine = true;
+
         // Idle bob while waiting for a tap, and the tap's own "land" animation - both real-time
         // (Time.unscaledDeltaTime), not scaled by any caller's TimeScale: this is a fixed, small
         // amount of screen-space motion with no clinical timing meaning, unlike HideAnimated (which
@@ -122,6 +134,7 @@ namespace OneBack.Presentation
             float elapsed = 0f;
             while (elapsed < duration)
             {
+                if (_skipCurrentLine) break;
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 _boxCanvasGroup.alpha = t;
@@ -176,6 +189,15 @@ namespace OneBack.Presentation
             float elapsed = 0f;
             while (!_advanceRequested)
             {
+                // Checked every frame, not just on entry: a patient reads for a while before
+                // deciding to press Skip, so the flag typically arrives well after this loop is
+                // already running, not before it starts.
+                if (_skipCurrentLine)
+                {
+                    _skipCurrentLine = false;
+                    _advanceRequested = true;
+                    break;
+                }
                 elapsed += Time.unscaledDeltaTime;
                 SetIndicatorOffset(Mathf.Sin(elapsed * (2f * Mathf.PI / BobPeriodSeconds)) * BobAmplitude);
                 yield return null;
@@ -261,6 +283,17 @@ namespace OneBack.Presentation
             int shown = 0;
             while (shown < text.Length)
             {
+                // Deliberately does NOT clear _skipCurrentLine - ShowAndWaitForAdvance always calls
+                // WaitForAdvance() right after this, and THAT is what clears it (so it also skips
+                // straight past the tap-wait, not just the typing). ShowTypedAndHoldMs's non-tap
+                // hold has no WaitForAdvance to clear it, but its caller (GuidedTutorialRunner) only
+                // ever uses SkipCurrentLine before a run of lines that ends in a tap-gated one, so
+                // the flag always finds a WaitForAdvance to land on before Run() returns.
+                if (_skipCurrentLine)
+                {
+                    _bodyText.text = text;
+                    yield break;
+                }
                 elapsed += Time.unscaledDeltaTime;
                 int target = Mathf.Clamp(Mathf.FloorToInt(elapsed / interval), 0, text.Length);
                 if (target > shown)
