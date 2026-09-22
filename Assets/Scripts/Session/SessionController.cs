@@ -377,16 +377,19 @@ namespace OneBack.Session
 
             // A "yes, I've played before" answer to the tutorial's own have-you-played-before
             // question, or a confirmed tap on SkipButton during the tutorial (both set
-            // GuidedTutorialRunner.SkippedToScored), skips the 4 Practice trials and Closing
-            // entirely, straight to the Ready gate below and then the scored block. When Run()
-            // itself was skipped for tests, SkippedToScored is left at its default (false), so
-            // this still runs Practice/Closing exactly as before.
+            // GuidedTutorialRunner.SkippedToScored), skips the 4 Practice trials and the full
+            // Closing beat, straight to the Ready gate below and then the scored block - but still
+            // gets the one-line "twenty real cards now" heads-up (RunSkipClosingDialogue) so the
+            // patient isn't dropped on Ready with no transition at all. When Run() itself was
+            // skipped for tests, SkippedToScored is left at its default (false), so this still
+            // runs Practice/Closing exactly as before.
             if (!_tutorial.SkippedToScored)
             {
                 yield return RunBlock(practice: true);
 
                 // A confirmed tap on SkipButton during Practice (picked up at RunBlock's own
-                // per-trial loop boundary) skips Closing too, straight to the Ready gate below.
+                // per-trial loop boundary) skips the rest of Closing too - same one-line heads-up
+                // instead.
                 if (!_skipPracticeRequested)
                 {
 #if UNITY_INCLUDE_TESTS
@@ -395,6 +398,22 @@ namespace OneBack.Session
                     yield return RunClosingDialogue();
 #endif
                 }
+                else
+                {
+#if UNITY_INCLUDE_TESTS
+                    if (!SkipGuidedTutorialForTests) yield return RunSkipClosingDialogue();
+#else
+                    yield return RunSkipClosingDialogue();
+#endif
+                }
+            }
+            else
+            {
+#if UNITY_INCLUDE_TESTS
+                if (!SkipGuidedTutorialForTests) yield return RunSkipClosingDialogue();
+#else
+                yield return RunSkipClosingDialogue();
+#endif
             }
 
             if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
@@ -707,6 +726,19 @@ namespace OneBack.Session
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingEncouragement, _timeScale);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext, _timeScale);
             yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingReady, _timeScale);
+            _dialogue.Hide();
+        }
+
+        /// <summary>
+        /// One-line stand-in for <see cref="RunClosingDialogue"/> when the patient skipped the
+        /// tutorial and/or practice (SkippedToScored or _skipPracticeRequested) - C-03 only
+        /// ("twenty real cards now, this time it counts"), advance-on-tap, then hide. The other
+        /// three Closing lines (praise/encouragement/"ready?") assume the patient just finished
+        /// Practice, which is false here.
+        /// </summary>
+        private IEnumerator RunSkipClosingDialogue()
+        {
+            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext, _timeScale);
             _dialogue.Hide();
         }
 
