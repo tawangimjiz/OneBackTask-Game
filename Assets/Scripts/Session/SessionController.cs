@@ -98,13 +98,6 @@ namespace OneBack.Session
         /// <summary>Guards against a second tap on SkipButton while a confirmation is already up.</summary>
         private bool _skipConfirmInProgress;
 
-        /// <summary>
-        /// Whether the Home screen's "how to play" detail (InstructionsBodyText +
-        /// InstructionsExampleCards) is currently revealed. False on entry to Home - see
-        /// ApplyInstructionsDetailVisibility for why "hidden" means empty text / zero alpha rather
-        /// than SetActive(false).
-        /// </summary>
-        private bool _instructionsDetailVisible;
 
         private DialogueController _dialogue;
         private GuidedTutorialRunner _tutorial;
@@ -376,20 +369,13 @@ namespace OneBack.Session
             // STARTED, NOT AWAITED. See the class comment and spec 9.2.
             if (Sink is UnityWebRequestSink realSink) StartCoroutine(realSink.FlushQueue());
 
-            // Home screen: title, tier picker (defaulted to whatever the URL/default already
+            // Home screen: title and tier picker (defaulted to whatever the URL/default already
             // resolved to - see structure.md's tier-selection decision, the picker can still
-            // override it), and the "how to play" reveal. GameScorer/TrialRunner.Bind wait until
-            // AFTER the gate below - they read _context.Config, which a tier button tap can still
-            // change while this screen is up.
+            // override it). GameScorer/TrialRunner.Bind wait until AFTER the gate below - they
+            // read _context.Config, which a tier button tap can still change while this screen is
+            // up.
             CurrentPhase = Phase.Instructions;
-            _refs.Show(_refs.InstructionsScreen);
-            _refs.InstructionsTitleText.text = Strings.HomeTitle;
-            SetButtonLabel(_refs.InstructionsButton, Strings.ReadyButton);
-            SetTierButtonLabels();
-            UpdateTierButtonHighlights(_context.Config.Tier);
-            ShowTheWorkedExample();
-            _instructionsDetailVisible = false;
-            ApplyInstructionsDetailVisibility();
+            ShowHomeScreen();
             yield return WaitForGate();
 
             // The tier is now final - whatever the patient left selected (the URL/default value if
@@ -512,9 +498,8 @@ namespace OneBack.Session
 
         /// <summary>
         /// Hides the worked example by making it invisible, NOT by SetActive(false) - see
-        /// ApplyInstructionsDetailVisibility for why. Sprites are left as whatever they were; they
-        /// cannot be seen at zero alpha either way, and ShowTheWorkedExample overwrites them the
-        /// next time the detail is revealed.
+        /// ShowHomeScreen for why. The sprites ShowTheWorkedExample just filled stay on the
+        /// GameObjects; they simply cannot be seen at zero alpha.
         /// </summary>
         private void HideTheWorkedExample()
         {
@@ -526,34 +511,81 @@ namespace OneBack.Session
         }
 
         /// <summary>
-        /// Applies <see cref="_instructionsDetailVisible"/> to InstructionsBodyText and
-        /// InstructionsExampleCards.
+        /// Shows the Home screen: title, tier picker (labels + highlight on whichever tier
+        /// _context.Config currently holds), and the "how to play" button. Called once when the
+        /// session first reaches Home, and again every time RunHowToPlayDemo returns to it.
         ///
-        /// Deliberately never SetActive()s either: MainGameSceneTests.
-        /// AScenewideSweepSeesOneScreenOfSixUnlessItPassesIncludeInactive pins that every label
-        /// reachable from a screen's own root starts on an ACTIVE GameObject in the saved scene, so
-        /// an inactive-by-default body/example-card would fail that guard the moment the scene is
-        /// re-saved from a build that ran this code. "Hidden" here means empty text and zero alpha
-        /// instead - same visible result, same underlying GameObjects, always active.
+        /// InstructionsBodyText/InstructionsExampleCards are filled (so the sprites are real, per
+        /// spec 8.4) and then immediately hidden, permanently - the worked-example text/card reveal
+        /// this screen used to show inline is gone; "how to play" now launches the interactive
+        /// Guided Tutorial + Practice trials instead (RunHowToPlayDemo) rather than showing static
+        /// text. The objects are hidden by zero alpha/empty text, NOT SetActive(false):
+        /// MainGameSceneTests.AScenewideSweepSeesOneScreenOfSixUnlessItPassesIncludeInactive pins
+        /// that every label reachable from a screen's own root starts on an ACTIVE GameObject in
+        /// the saved scene.
         /// </summary>
-        private void ApplyInstructionsDetailVisibility()
+        private void ShowHomeScreen()
         {
-            if (_instructionsDetailVisible)
-            {
-                _refs.InstructionsBodyText.text = Strings.InstructionsBody(_context.Config.NBack);
-                ShowTheWorkedExample();
-            }
-            else
-            {
-                _refs.InstructionsBodyText.text = string.Empty;
-                HideTheWorkedExample();
-            }
+            _refs.Show(_refs.InstructionsScreen);
+            _refs.InstructionsTitleText.text = Strings.HomeTitle;
+            SetButtonLabel(_refs.InstructionsButton, Strings.ReadyButton);
+            SetButtonLabel(_refs.HowToPlayButton, Strings.InstructionsTitle);
+            SetTierButtonLabels();
+            UpdateTierButtonHighlights(_context.Config.Tier);
+
+            _refs.InstructionsBodyText.text = string.Empty;
+            ShowTheWorkedExample();
+            HideTheWorkedExample();
         }
 
+        /// <summary>
+        /// "How to play" no longer shows static text/cards - it launches the same Guided Tutorial +
+        /// Practice trials the real session runs, as a replayable demo, and returns to Home when
+        /// done. HowToPlayButton lives on InstructionsScreen, which Show(TrialScreen) below
+        /// deactivates for the whole demo, so it (and InstructionsButton/the tier buttons) cannot
+        /// be pressed again - and therefore cannot race with this - until ShowHomeScreen reactivates
+        /// them at the end.
+        /// </summary>
         private void OnHowToPlayPressed()
         {
-            _instructionsDetailVisible = !_instructionsDetailVisible;
-            ApplyInstructionsDetailVisibility();
+            if (_context == null) return;
+            StartCoroutine(RunHowToPlayDemo());
+        }
+
+        /// <summary>
+        /// Uses whichever tier is currently highlighted on Home - TrialRunner.Bind needs a concrete
+        /// TierConfig and a demo run has no other source of one. Deliberately skips Closing
+        /// (RunClosingDialogue/RunSkipClosingDialogue): that dialogue's copy ("twenty real cards
+        /// now, this time it counts") describes the real scored block, which this demo never leads
+        /// into - it always returns to Home instead, however the walkthrough ended (finished
+        /// naturally, "yes I've played before" from T-02a, or a confirmed SkipButton tap - all of
+        /// them already exit Run()/RunBlock cleanly on their own; none of them need special-casing
+        /// here beyond "stop and go back to Home").
+        /// </summary>
+        private IEnumerator RunHowToPlayDemo()
+        {
+            BuildRunner();
+
+            _refs.Show(_refs.TrialScreen);
+            SetButtonLabel(_refs.YesButton, Strings.Yes);
+            SetButtonLabel(_refs.NoButton, Strings.No);
+
+            CurrentPhase = Phase.Tutorial;
+            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(true);
+
+#if UNITY_INCLUDE_TESTS
+            if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
+#else
+            yield return _tutorial.Run();
+#endif
+
+            if (!_tutorial.SkippedToScored)
+                yield return RunBlock(practice: true);
+
+            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
+
+            CurrentPhase = Phase.Instructions;
+            ShowHomeScreen();
         }
 
         private void SetTierButtonLabels()
@@ -569,9 +601,7 @@ namespace OneBack.Session
 
         /// <summary>
         /// The Home screen's tier picker always wins - see SessionContext.OverrideTier and
-        /// structure.md's tier-selection decision. Refreshes the worked example and body text too:
-        /// both read _context.Config.NBack, so a tier change while the detail is already revealed
-        /// must not leave stale copy from the previous tier on screen.
+        /// structure.md's tier-selection decision.
         /// </summary>
         private void OnTierButtonPressed(int tier)
         {
@@ -579,7 +609,6 @@ namespace OneBack.Session
 
             _context.OverrideTier(tier);
             UpdateTierButtonHighlights(tier);
-            ApplyInstructionsDetailVisibility();
         }
 
         private static readonly Color TierSelectedColor = new Color(0.85f, 0.45f, 0.15f, 1f);

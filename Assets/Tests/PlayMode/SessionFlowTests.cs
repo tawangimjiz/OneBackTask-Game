@@ -1268,15 +1268,13 @@ namespace OneBack.Tests
         /// folder produced: the slot n places along is the same sprite as the first, which is the
         /// rule itself, and the rest are different.
         ///
-        /// Alpha starts at 0, not 1: the Home screen hides the worked example behind the "how to
-        /// play" button by default (requirement: a button reveals it, not inline text/sprites shown
-        /// automatically), so this presses that button first - see
-        /// SessionController.ApplyInstructionsDetailVisibility. The sprite itself is still filled in
-        /// unconditionally at Home setup, before any reveal, which is what the sprite-non-null
-        /// assertions below are checking.
+        /// Alpha stays at 0, permanently: the worked example is filled (so the sprites are real,
+        /// not placeholders) but never shown - "how to play" launches the interactive Guided
+        /// Tutorial + Practice trials instead of revealing this text/card row - see
+        /// SessionController.ShowHomeScreen and RunHowToPlayDemo.
         /// </summary>
         [UnityTest]
-        public IEnumerator TheInstructionsWorkedExampleIsFilledFromTheCardCatalogue()
+        public IEnumerator TheInstructionsWorkedExampleIsFilledFromTheCardCatalogueButStaysHidden()
         {
             _controller.BeginSession();
             yield return WaitUntil(
@@ -1287,25 +1285,79 @@ namespace OneBack.Tests
             Assert.That(cards.Length, Is.GreaterThanOrEqualTo(3));
 
             foreach (var card in cards)
+            {
                 Assert.IsTrue(card.sprite != null,
                     $"{card.name} is still empty on the instructions screen");
-
-            Assert.AreEqual(0f, cards[0].color.a, 1e-3f,
-                "the worked example should start hidden behind the how-to-play button, not shown " +
-                "automatically");
-
-            Click(_refs.HowToPlayButton);
-
-            foreach (var card in cards)
-                Assert.AreEqual(1f, card.color.a, 1e-3f,
-                    $"{card.name} still carries the scene's placeholder tint after How To Play was " +
-                    "pressed, so the sprite draws at ten percent opacity");
+                Assert.AreEqual(0f, card.color.a, 1e-3f,
+                    $"{card.name} should stay hidden - the worked example is no longer revealed by " +
+                    "any button.");
+            }
 
             int n = _controller.Config.NBack;
             Assert.AreSame(cards[0].sprite, cards[n].sprite,
                 "the worked example does not show the repeat the rule is about");
             Assert.That(cards.Select(c => c.sprite).Distinct().Count(), Is.GreaterThan(1),
                 "every slot shows the same card, so the example shows no non-repeat");
+        }
+
+        // ------------------------------------------------------- the Home screen's "how to play"
+
+        /// <summary>
+        /// Pressing HowToPlayButton launches the same Guided Tutorial + Practice trials the real
+        /// session runs, as a replayable demo, and returns to Home when it ends - it no longer
+        /// reveals the worked-example text/cards inline (see the test above).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator PressingHowToPlayEntersTheGuidedTutorialThenReturnsToHomeWhenPracticeEnds()
+        {
+            // SkipGuidedTutorialForTests stays at its suite default (true): _tutorial.Run() itself
+            // is skipped, same as every other full-flow test in this file, so this only needs to
+            // drive the Practice block afterward (AdvanceDobbyIfWaiting + Runner.SubmitAnswer) -
+            // not the full interactive walkthrough's own Yes/No prompts.
+            _controller.BeginSession();
+            yield return WaitUntil(
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the instructions screen", 20f);
+
+            Click(_refs.HowToPlayButton);
+
+            // Not "phase == Tutorial" specifically: with SkipGuidedTutorialForTests true, Tutorial
+            // and straight into Practice happen synchronously inside the SAME StartCoroutine call
+            // Click() triggers, with no yield between them - by the time this test's own coroutine
+            // resumes, CurrentPhase may already read Practice. TrialScreen replacing Home is the
+            // stable signal that the demo actually started.
+            yield return WaitUntil(
+                () => _controller.CurrentPhase != SessionController.Phase.Instructions,
+                "how to play to leave the Home screen");
+            Assert.IsTrue(_refs.TrialScreen.activeSelf,
+                "the trial screen should be showing during the how-to-play demo");
+            Assert.IsFalse(_refs.InstructionsScreen.activeSelf,
+                "Home should not still be showing once the demo starts");
+
+            float deadline = Time.realtimeSinceStartup + 40f;
+            while (_controller.CurrentPhase != SessionController.Phase.Instructions)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("the how-to-play demo never returned to Home; " +
+                                $"phase={_controller.CurrentPhase}");
+
+                AdvanceDobbyIfWaiting();
+                if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
+                {
+                    yield return PastTheAnticipationThreshold();
+                    if (_controller.Runner.IsAwaitingResponse)
+                        _controller.Runner.SubmitAnswer(Answer.No);
+                }
+
+                yield return null;
+            }
+
+            Assert.IsTrue(_refs.InstructionsScreen.activeSelf,
+                "the demo should return to the Home screen when it ends");
+            Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
+                "the skip button should hide once the demo is back on Home");
+            Assert.AreEqual(0, _controller.AllTrials.Count(t => !t.Plan.IsPractice),
+                "a how-to-play demo should never produce a scored trial");
         }
     }
 }
