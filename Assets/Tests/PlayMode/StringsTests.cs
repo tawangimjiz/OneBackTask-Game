@@ -246,7 +246,7 @@ namespace OneBack.Tests
             Assert.AreEqual("ต้องการข้ามแบบฝึกหัดหรือไม่?", Strings.SkipConfirmQuestion(false));
 
             // Home screen: persistent header, and the three tier-picker button labels.
-            Assert.AreEqual("เกมจับคู่ไพ่", Strings.HomeTitle);
+            Assert.AreEqual("One back task", Strings.HomeTitle);
             Assert.AreEqual("ง่าย", Strings.TierLabel(1));
             Assert.AreEqual("กลาง", Strings.TierLabel(2));
             Assert.AreEqual("ยาก", Strings.TierLabel(3));

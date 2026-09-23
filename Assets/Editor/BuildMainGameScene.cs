@@ -186,13 +186,12 @@ namespace OneBack.EditorTools
             AddCardSizeRule(screen, LayoutMath.ExampleCardShorterAxisFraction,
                             capToTrialBand: false, cards: refs.InstructionsExampleCards);
 
-            // Fix round 1. This screen shipped with no button, so SessionController's instructions
-            // gate had no producer and the session stopped here permanently. Same proportional
-            // anchoring and the same band height as the ready button (see LayoutMath), and like it
-            // navigation is left at Automatic: nothing on this screen is timed.
-            refs.InstructionsButton = BigButton("ContinueButton", screen.transform, "", 52,
-                new Vector2(LayoutMath.InstructionsButtonLeft, LayoutMath.InstructionsButtonBottom),
-                new Vector2(LayoutMath.InstructionsButtonRight, LayoutMath.InstructionsButtonTop));
+            // Fix round 1 added a "ContinueButton" here (ScreenRefs.InstructionsButton) so this
+            // screen's gate had a producer. Removed later: this screen became the Home screen, and
+            // its tier picker (AddHomeScreenUI/SessionController.OnTierButtonPressed) both sets the
+            // tier and releases the gate on its own, so there is no separate "start" control left
+            // to build. LayoutMath.InstructionsButtonLeft/Right/Bottom/Top are unused now, kept for
+            // the historical record rather than deleted out from under LayoutMathTests.
 
             return screen;
         }

@@ -334,7 +334,7 @@ namespace OneBack.Tests
         // ------------------------------------------- fix round 1 B2: the gates have producers
 
         /// <summary>
-        /// Both gates, opened by the button the patient can actually press.
+        /// Both gates, opened by a button the patient can actually press.
         ///
         /// The only thing that released a gate was a method called AdvanceFromGateForTests, with a
         /// doc comment claiming it was wired to the ready button. It was not wired to anything:
@@ -342,6 +342,10 @@ namespace OneBack.Tests
         /// in the saved scene were empty. The instructions screen had no button at all, and the
         /// ready button lives on a screen that is INACTIVE while the instructions gate is open - so
         /// wiring that button alone would still have stopped the session dead at Instructions.
+        ///
+        /// Home has no dedicated "start" button any more (removed) - a tier button both picks the
+        /// tier and releases the gate, so this presses TierEasyButton to prove the SAME thing the
+        /// old InstructionsButton press used to.
         ///
         /// Driven through Button.OnPointerClick, so a button on a hidden screen fails here.
         /// </summary>
@@ -357,11 +361,11 @@ namespace OneBack.Tests
             Assert.IsTrue(_refs.InstructionsScreen.activeSelf,
                 "the instructions gate is open but the instructions screen is not the one showing");
 
-            Click(_refs.InstructionsButton);
+            Click(_refs.TierEasyButton);
 
             yield return WaitUntil(
                 () => _controller.CurrentPhase != SessionController.Phase.Instructions,
-                "the instructions gate to open when its button was pressed", 10f);
+                "the Home gate to open when a tier button was pressed", 10f);
 
             // Practice, answered without ever touching a gate helper, so the ready gate below can
             // only have been opened by the button.

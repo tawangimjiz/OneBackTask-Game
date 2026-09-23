@@ -80,11 +80,17 @@ namespace OneBack.Presentation
 
         public static string InstructionsTitle => "วิธีเล่น";
 
-        /// <summary>Persistent header on the Home screen, distinct from InstructionsTitle above -
-        /// that phrase is reserved for the "how to play" reveal button itself (spec: requirement 2
-        /// asks for a BUTTON, not inline text shown by default), so the always-visible header needs
-        /// its own words rather than repeating the button's own label for free.</summary>
-        public static string HomeTitle => "เกมจับคู่ไพ่";
+        /// <summary>
+        /// Persistent header on the Home screen, distinct from InstructionsTitle above - that
+        /// phrase is reserved for the "how to play" button itself, so the always-visible header
+        /// needs its own words rather than repeating the button's own label for free.
+        ///
+        /// Deliberately English, unlike every other patient-facing string in this file - the
+        /// product/instrument name, given verbatim by the game-design decision that named it.
+        /// StringsTests.ThaiLiteralsSurvivedFileEncoding's premise (every literal here is Thai) does
+        /// not apply to this one member; its own comment says so.
+        /// </summary>
+        public static string HomeTitle => "One back task";
 
         /// <summary>Label for one of the three tier buttons on the Home screen. Unrecognised values
         /// fall back to the Tier 1 label, matching TierConfig.ForTier's own "bad tier never stops

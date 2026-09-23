@@ -279,7 +279,6 @@ namespace OneBack.Session
         {
             if (_gateButtonsWired || _refs == null) return;
 
-            if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.AddListener(ReleaseGate);
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(ReleaseGate);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.AddListener(OnSkipButtonPressed);
 
@@ -295,7 +294,6 @@ namespace OneBack.Session
         {
             if (!_gateButtonsWired || _refs == null) return;
 
-            if (_refs.InstructionsButton != null) _refs.InstructionsButton.onClick.RemoveListener(ReleaseGate);
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(ReleaseGate);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.RemoveListener(OnSkipButtonPressed);
 
@@ -528,7 +526,6 @@ namespace OneBack.Session
         {
             _refs.Show(_refs.InstructionsScreen);
             _refs.InstructionsTitleText.text = Strings.HomeTitle;
-            SetButtonLabel(_refs.InstructionsButton, Strings.ReadyButton);
             SetButtonLabel(_refs.HowToPlayButton, Strings.InstructionsTitle);
             SetTierButtonLabels();
             UpdateTierButtonHighlights(_context.Config.Tier);
@@ -542,9 +539,8 @@ namespace OneBack.Session
         /// "How to play" no longer shows static text/cards - it launches the same Guided Tutorial +
         /// Practice trials the real session runs, as a replayable demo, and returns to Home when
         /// done. HowToPlayButton lives on InstructionsScreen, which Show(TrialScreen) below
-        /// deactivates for the whole demo, so it (and InstructionsButton/the tier buttons) cannot
-        /// be pressed again - and therefore cannot race with this - until ShowHomeScreen reactivates
-        /// them at the end.
+        /// deactivates for the whole demo, so it (and the tier buttons) cannot be pressed again -
+        /// and therefore cannot race with this - until ShowHomeScreen reactivates them at the end.
         /// </summary>
         private void OnHowToPlayPressed()
         {
@@ -601,7 +597,11 @@ namespace OneBack.Session
 
         /// <summary>
         /// The Home screen's tier picker always wins - see SessionContext.OverrideTier and
-        /// structure.md's tier-selection decision.
+        /// structure.md's tier-selection decision. There is no separate "start" button on Home
+        /// (removed): picking a tier both sets it and releases the Home gate straight into the
+        /// session. ReleaseGate is a no-op if the gate the SINGLE RunSession WaitForGate() call is
+        /// waiting on has already been released - harmless if this fires more than once, e.g. a
+        /// tier tap after returning from the "how to play" demo.
         /// </summary>
         private void OnTierButtonPressed(int tier)
         {
@@ -609,6 +609,7 @@ namespace OneBack.Session
 
             _context.OverrideTier(tier);
             UpdateTierButtonHighlights(tier);
+            ReleaseGate();
         }
 
         private static readonly Color TierSelectedColor = new Color(0.85f, 0.45f, 0.15f, 1f);
@@ -1016,9 +1017,9 @@ namespace OneBack.Session
         }
 
         /// <summary>
-        /// Opens whichever gate is currently waiting: the instructions gate, the ready gate, or the
-        /// pause a blur produced. Wired to ScreenRefs.InstructionsButton and ScreenRefs.ReadyButton
-        /// in <see cref="WireGateButtons"/>.
+        /// Opens whichever gate is currently waiting: the Home gate, the ready gate, or the pause a
+        /// blur produced. Wired to ScreenRefs.ReadyButton in <see cref="WireGateButtons"/>; the
+        /// Home gate has no dedicated button of its own - OnTierButtonPressed calls this directly.
         ///
         /// This is a SHIPPING entry point and its name says so. It was called
         /// AdvanceFromGateForTests, with a doc comment claiming it was wired to the ready button

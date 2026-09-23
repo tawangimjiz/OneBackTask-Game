@@ -68,33 +68,24 @@ namespace OneBack.Presentation
         public Image[] InstructionsExampleCards;
 
         /// <summary>
-        /// The instructions screen's continue button.
-        ///
-        /// Fix round 1: this screen had no button at all. SessionController opens a gate here and
-        /// waits for the patient to clear it, and there was nothing on screen that could - the
-        /// session reached Instructions and stopped there forever. Wiring the Ready button alone
-        /// would not have helped: the Ready button lives on the ReadyScreen, which is INACTIVE
-        /// while the instructions are up, so no pointer event can reach it.
-        /// </summary>
-        public Button InstructionsButton;
-
-        /// <summary>
         /// The Home screen's tier picker - three buttons, one per TierConfig.ForTier tier.
         /// SessionController highlights whichever one matches the currently-selected tier (starting
-        /// from whatever the URL/default already resolved to) and calls
-        /// SessionContext.OverrideTier when the patient taps a different one. See structure.md's
-        /// tier-selection decision: the Home picker always wins, even when the URL named a tier.
+        /// from whatever the URL/default already resolved to) and, on a tap, both calls
+        /// SessionContext.OverrideTier (structure.md's tier-selection decision: the Home picker
+        /// always wins, even when the URL named a tier) AND releases the Home gate straight into
+        /// the session - there is no separate "start" button on this screen.
         /// </summary>
         public Button TierEasyButton;
         public Button TierMediumButton;
         public Button TierHardButton;
 
         /// <summary>
-        /// Reveals/hides InstructionsBodyText and InstructionsExampleCards. Deliberately does NOT
-        /// SetActive() either of them: MainGameSceneTests.AScenewideSweepSeesOneScreenOfSixUnless...
-        /// pins that every label reachable from a screen's root starts on an ACTIVE GameObject, so
-        /// "hidden by default" here means empty text / zero alpha, toggled at runtime by
-        /// SessionController - see ApplyInstructionsDetailVisibility.
+        /// Launches the Guided Tutorial + Practice trials as a replayable demo, returning to Home
+        /// when it ends - see SessionController.RunHowToPlayDemo. Never reveals
+        /// InstructionsBodyText/InstructionsExampleCards inline; those stay permanently hidden
+        /// (zero alpha / empty text, not SetActive(false) - MainGameSceneTests.
+        /// AScenewideSweepSeesOneScreenOfSixUnlessItPassesIncludeInactive pins that every label
+        /// reachable from a screen's root starts on an ACTIVE GameObject).
         /// </summary>
         public Button HowToPlayButton;
 
