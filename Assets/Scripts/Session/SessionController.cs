@@ -279,7 +279,7 @@ namespace OneBack.Session
         {
             if (_gateButtonsWired || _refs == null) return;
 
-            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(ReleaseGate);
+            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(OnReadyButtonPressed);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.AddListener(OnSkipButtonPressed);
 
             if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.AddListener(OnTierEasyPressed);
@@ -294,7 +294,7 @@ namespace OneBack.Session
         {
             if (!_gateButtonsWired || _refs == null) return;
 
-            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(ReleaseGate);
+            if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(OnReadyButtonPressed);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.RemoveListener(OnSkipButtonPressed);
 
             if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.RemoveListener(OnTierEasyPressed);
@@ -545,6 +545,7 @@ namespace OneBack.Session
         private void OnHowToPlayPressed()
         {
             if (_context == null) return;
+            Sfx.PlayTap();
             StartCoroutine(RunHowToPlayDemo());
         }
 
@@ -607,6 +608,7 @@ namespace OneBack.Session
         {
             if (_context == null) return;
 
+            Sfx.PlayTap();
             _context.OverrideTier(tier);
             UpdateTierButtonHighlights(tier);
             ReleaseGate();
@@ -1028,12 +1030,22 @@ namespace OneBack.Session
         /// </summary>
         public void ReleaseGate() => _gateReleased = true;
 
-        /// <summary>Alias kept so existing tests read the way they were written.</summary>
+        /// <summary>Alias kept so existing tests read the way they were written. Deliberately no
+        /// Sfx.PlayTap here (or in ReleaseGate itself) - test helpers call this every frame the
+        /// gate is open, which would spam a sound for one real tap. The real UI plays it once, at
+        /// the actual button: OnReadyButtonPressed below and OnTierButtonPressed.</summary>
         public void AdvanceFromGateForTests() => ReleaseGate();
+
+        private void OnReadyButtonPressed()
+        {
+            Sfx.PlayTap();
+            ReleaseGate();
+        }
 
         private void OnSkipButtonPressed()
         {
             if (_skipConfirmInProgress) return;
+            Sfx.PlayTap();
             StartCoroutine(HandleSkipButtonPress());
         }
 
@@ -1058,8 +1070,8 @@ namespace OneBack.Session
             _refs.SkipConfirmPanel.SetActive(true);
 
             bool? confirmedYes = null;
-            void OnYes() => confirmedYes = true;
-            void OnNo() => confirmedYes = false;
+            void OnYes() { Sfx.PlayTap(); confirmedYes = true; }
+            void OnNo() { Sfx.PlayTap(); confirmedYes = false; }
             _refs.SkipConfirmYesButton.onClick.AddListener(OnYes);
             _refs.SkipConfirmNoButton.onClick.AddListener(OnNo);
 

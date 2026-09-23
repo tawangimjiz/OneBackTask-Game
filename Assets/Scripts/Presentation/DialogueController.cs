@@ -176,7 +176,9 @@ namespace OneBack.Presentation
 
         private void RequestAdvance()
         {
-            if (_advanceReady) _advanceRequested = true;
+            if (!_advanceReady) return;
+            _advanceRequested = true;
+            Sfx.PlayTap();
         }
 
         public IEnumerator WaitForAdvance()

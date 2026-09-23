@@ -41,6 +41,11 @@ namespace OneBack.Presentation
         public void OnPointerDown(PointerEventData eventData)
         {
             Pressed?.Invoke(this);
+
+            // AFTER the press is forwarded, deliberately: Sfx.PlayTap schedules playback and
+            // returns immediately (PlayOneShot never blocks), but this ordering means nothing here
+            // can ever precede whatever is reading the RT clock off this same event.
+            Sfx.PlayTap();
         }
 
         /// <summary>Test seam: raises <see cref="Pressed"/> without a real pointer-down event.</summary>

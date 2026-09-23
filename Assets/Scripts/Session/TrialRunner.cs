@@ -386,6 +386,7 @@ namespace OneBack.Session
                 };
 
                 SetFeedback(Strings.FeedbackFor(result.Outcome), Strings.IconFor(result.Outcome));
+                Sfx.PlayForOutcome(result.Outcome);
                 EnterPhase(PhaseFeedback);
                 yield return Wait(_cfg.FeedbackMs);
 
