@@ -94,6 +94,18 @@ namespace OneBack.Presentation
                 _source = go.AddComponent<AudioSource>();
                 _source.playOnAwake = false;
                 _source.spatialBlend = 0f;
+
+                // Unity cannot output ANY audio without an AudioListener somewhere in the scene -
+                // no exception, no warning a patient would ever see, just total silence. This
+                // Canvas-only, Screen Space Overlay scene has no Camera and therefore no listener
+                // (confirmed: zero AudioListener in the saved scene), which is why every PlayOneShot
+                // call below was already succeeding and still never audible. Added here, once,
+                // rather than to the scene, so Sfx stays self-contained; guarded by
+                // FindAnyObjectByType so this never doubles up if a listener is ever added properly
+                // (Unity logs a warning, not an error, for two - but there is no reason to risk it).
+                if (UnityEngine.Object.FindAnyObjectByType<AudioListener>() == null)
+                    go.AddComponent<AudioListener>();
+
                 return _source;
             }
         }
