@@ -1347,5 +1347,49 @@ namespace OneBack.Tests
             Assert.AreEqual(0, _controller.AllTrials.Count(t => !t.Plan.IsPractice),
                 "a how-to-play demo should never produce a scored trial");
         }
+
+        // ------------------------------------------------------------------- theme / sound toggles
+
+        /// <summary>
+        /// Pressing the Home screen's two setting toggles: the theme button repaints every screen's
+        /// "ThemeBackground" rect (ThemeApplier) and its own label flips to describe the new
+        /// current theme; the sound button flips AppSettings.SoundEnabled and its label the same
+        /// way. AppSettings is reset before and after so this never reads or leaves behind a real
+        /// developer's PlayerPrefs value.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator PressingTheThemeAndSoundTogglesFlipsBothSettings()
+        {
+            AppSettings.ResetForTests();
+            try
+            {
+                _controller.BeginSession();
+                yield return WaitUntil(
+                    () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                    "the instructions screen");
+
+                Assert.AreEqual(Theme.Light, AppSettings.CurrentTheme,
+                    "the shipped default is Light theme");
+                var trialBackground = _refs.TrialScreen.transform.Find("ThemeBackground")
+                    .GetComponent<Image>();
+                var lightColor = trialBackground.color;
+
+                Click(_refs.ThemeToggleButton);
+
+                Assert.AreEqual(Theme.Dark, AppSettings.CurrentTheme,
+                    "one tap should flip Light to Dark");
+                Assert.AreNotEqual(lightColor, trialBackground.color,
+                    "ThemeApplier should have repainted every screen's background, including " +
+                    "TrialScreen's - not just the one Home is currently showing");
+
+                Assert.IsTrue(AppSettings.SoundEnabled, "sound should still default on");
+                Click(_refs.SoundToggleButton);
+                Assert.IsFalse(AppSettings.SoundEnabled, "one tap should turn sound off");
+            }
+            finally
+            {
+                AppSettings.ResetForTests();
+            }
+        }
     }
 }

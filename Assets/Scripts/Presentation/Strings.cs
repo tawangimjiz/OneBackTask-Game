@@ -106,6 +106,14 @@ namespace OneBack.Presentation
             }
         }
 
+        /// <summary>Home screen's theme toggle button - shows the CURRENT theme, tapping switches
+        /// to the other one (SessionController.OnThemeTogglePressed).</summary>
+        public static string ThemeToggleLabel(bool isLight) => isLight ? "ธีม: สว่าง" : "ธีม: มืด";
+
+        /// <summary>Home screen's sound toggle button - shows whether sound is CURRENTLY on,
+        /// tapping switches it (SessionController.OnSoundTogglePressed).</summary>
+        public static string SoundToggleLabel(bool enabled) => enabled ? "เสียง: เปิด" : "เสียง: ปิด";
+
         public static string InstructionsBody(int nBack) => nBack >= 2
             ? "ไพ่จะปรากฏทีละใบ\n" +
               "ให้เปรียบเทียบไพ่ใบที่เห็น\n" +

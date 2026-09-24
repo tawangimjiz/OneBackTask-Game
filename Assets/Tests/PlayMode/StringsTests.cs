@@ -250,6 +250,11 @@ namespace OneBack.Tests
             Assert.AreEqual("ง่าย", Strings.TierLabel(1));
             Assert.AreEqual("กลาง", Strings.TierLabel(2));
             Assert.AreEqual("ยาก", Strings.TierLabel(3));
+
+            Assert.AreEqual("ธีม: สว่าง", Strings.ThemeToggleLabel(true));
+            Assert.AreEqual("ธีม: มืด", Strings.ThemeToggleLabel(false));
+            Assert.AreEqual("เสียง: เปิด", Strings.SoundToggleLabel(true));
+            Assert.AreEqual("เสียง: ปิด", Strings.SoundToggleLabel(false));
         }
 
         /// <summary>
@@ -497,6 +502,8 @@ namespace OneBack.Tests
                 "String SummaryCorrect(Int32, Int32)",
                 "String SummaryScore(Int32)",
                 "String SummaryTitle",
+                "String SoundToggleLabel(Boolean)",
+                "String ThemeToggleLabel(Boolean)",
                 "String Timeout",
                 "String TierLabel(Int32)",
                 "String TooFast",

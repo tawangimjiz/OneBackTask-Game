@@ -68,6 +68,8 @@ namespace OneBack.Presentation
 
         private static void Play(ref AudioClip cached, Func<AudioClip> build)
         {
+            if (!AppSettings.SoundEnabled) return;
+
             try
             {
                 if (cached == null) cached = build();

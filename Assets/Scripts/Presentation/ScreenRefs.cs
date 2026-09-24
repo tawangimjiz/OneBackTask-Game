@@ -89,6 +89,15 @@ namespace OneBack.Presentation
         /// </summary>
         public Button HowToPlayButton;
 
+        /// <summary>
+        /// Home screen settings row - shown as their CURRENT state (Strings.ThemeToggleLabel/
+        /// SoundToggleLabel), tapping flips it (SessionController.OnThemeTogglePressed/
+        /// OnSoundTogglePressed). AppSettings persists both across sessions; neither has clinical
+        /// meaning, so neither touches SessionContext/TierConfig.
+        /// </summary>
+        public Button ThemeToggleButton;
+        public Button SoundToggleButton;
+
         public TMP_Text ReadyTitleText;
         public Button ReadyButton;
 

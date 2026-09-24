@@ -289,6 +289,9 @@ namespace OneBack.Session
             if (_refs.TierHardButton != null) _refs.TierHardButton.onClick.AddListener(OnTierHardPressed);
             if (_refs.HowToPlayButton != null) _refs.HowToPlayButton.onClick.AddListener(OnHowToPlayPressed);
 
+            if (_refs.ThemeToggleButton != null) _refs.ThemeToggleButton.onClick.AddListener(OnThemeTogglePressed);
+            if (_refs.SoundToggleButton != null) _refs.SoundToggleButton.onClick.AddListener(OnSoundTogglePressed);
+
             _gateButtonsWired = true;
         }
 
@@ -303,6 +306,9 @@ namespace OneBack.Session
             if (_refs.TierMediumButton != null) _refs.TierMediumButton.onClick.RemoveListener(OnTierMediumPressed);
             if (_refs.TierHardButton != null) _refs.TierHardButton.onClick.RemoveListener(OnTierHardPressed);
             if (_refs.HowToPlayButton != null) _refs.HowToPlayButton.onClick.RemoveListener(OnHowToPlayPressed);
+
+            if (_refs.ThemeToggleButton != null) _refs.ThemeToggleButton.onClick.RemoveListener(OnThemeTogglePressed);
+            if (_refs.SoundToggleButton != null) _refs.SoundToggleButton.onClick.RemoveListener(OnSoundTogglePressed);
 
             _gateButtonsWired = false;
         }
@@ -320,6 +326,7 @@ namespace OneBack.Session
             _startedAt = DateTime.UtcNow;
             ClosePromptSurface();
             HideSkipUI();
+            ThemeApplier.Apply(_refs);
             _refs.Show(_refs.BootScreen);
 
             // Spec 9.3: fail at boot with the offending names, never mid-session. CardCatalog now
@@ -462,10 +469,39 @@ namespace OneBack.Session
             _refs.InstructionsTitleText.text = Strings.HomeTitle;
             SetButtonLabel(_refs.HowToPlayButton, Strings.InstructionsTitle);
             SetTierButtonLabels();
+            UpdateSettingsButtonLabels();
 
             _refs.InstructionsBodyText.text = string.Empty;
             ShowTheWorkedExample();
             HideTheWorkedExample();
+        }
+
+        private void UpdateSettingsButtonLabels()
+        {
+            SetButtonLabel(_refs.ThemeToggleButton, Strings.ThemeToggleLabel(AppSettings.CurrentTheme == Theme.Light));
+            SetButtonLabel(_refs.SoundToggleButton, Strings.SoundToggleLabel(AppSettings.SoundEnabled));
+        }
+
+        /// <summary>
+        /// Neither setting has clinical meaning (see AppSettings), so neither is gated behind
+        /// _context - both work even before the boot gate resolves, though in practice a patient
+        /// can only reach these buttons once Home is showing, which already implies a valid
+        /// context.
+        /// </summary>
+        private void OnThemeTogglePressed()
+        {
+            AppSettings.CurrentTheme =
+                AppSettings.CurrentTheme == Theme.Light ? Theme.Dark : Theme.Light;
+            ThemeApplier.Apply(_refs);
+            UpdateSettingsButtonLabels();
+            Sfx.PlayTap();
+        }
+
+        private void OnSoundTogglePressed()
+        {
+            AppSettings.SoundEnabled = !AppSettings.SoundEnabled;
+            UpdateSettingsButtonLabels();
+            Sfx.PlayTap();
         }
 
         /// <summary>
