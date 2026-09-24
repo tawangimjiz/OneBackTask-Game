@@ -218,13 +218,18 @@ namespace OneBack.Tests
             Assert.IsTrue(_refs.SummaryScreen.activeSelf, "the summary screen is not the one showing");
         }
 
+        /// <summary>
+        /// A tier button goes straight into the scored block (structure.md's tier-selection
+        /// decision + "no Guided Tutorial/Practice on the main path" change) - no practice trials
+        /// at all unless the patient separately replays the "how to play" demo.
+        /// </summary>
         [UnityTest]
-        public IEnumerator AFullSessionRunsFourPracticeAndTwentyScoredTrials()
+        public IEnumerator AFullSessionRunsTwentyScoredTrialsAndNoPractice()
         {
             _controller.BeginSession();
             yield return PlayThrough(Answer.No);
 
-            Assert.AreEqual(4, _controller.AllTrials.Count(t => t.Plan.IsPractice));
+            Assert.AreEqual(0, _controller.AllTrials.Count(t => t.Plan.IsPractice));
             Assert.AreEqual(20, _controller.AllTrials.Count(t => !t.Plan.IsPractice));
         }
 
@@ -344,8 +349,11 @@ namespace OneBack.Tests
         /// wiring that button alone would still have stopped the session dead at Instructions.
         ///
         /// Home has no dedicated "start" button any more (removed) - a tier button both picks the
-        /// tier and releases the gate, so this presses TierEasyButton to prove the SAME thing the
-        /// old InstructionsButton press used to.
+        /// tier and releases the gate straight into the scored block (no Guided Tutorial, no
+        /// Practice, no separate Ready gate on this path any more), so this presses TierEasyButton
+        /// to prove the SAME thing the old InstructionsButton press used to. ReadyButton still
+        /// exists (it is the blur-pause resume control - see ABlurPausesTheBlockAndResumesFrom
+        /// TheNextTrial), just not on this path.
         ///
         /// Driven through Button.OnPointerClick, so a button on a hidden screen fails here.
         /// </summary>
@@ -364,44 +372,10 @@ namespace OneBack.Tests
             Click(_refs.TierEasyButton);
 
             yield return WaitUntil(
-                () => _controller.CurrentPhase != SessionController.Phase.Instructions,
-                "the Home gate to open when a tier button was pressed", 10f);
-
-            // Practice, answered without ever touching a gate helper, so the ready gate below can
-            // only have been opened by the button.
-            yield return AnswerPromptsUntil(
-                () => _controller.CurrentPhase == SessionController.Phase.Ready,
-                "the ready gate");
-
-            Assert.IsTrue(_refs.ReadyScreen.activeSelf);
-            Click(_refs.ReadyButton);
-
-            yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Scored,
-                "the scored block to start when the ready button was pressed", 10f);
+                "the scored block to start when a tier button was pressed", 10f);
         }
 
-        /// <summary>Answers every prompt but never opens a gate.</summary>
-        private IEnumerator AnswerPromptsUntil(Func<bool> done, string what, float timeout = 60f)
-        {
-            float deadline = Time.realtimeSinceStartup + timeout;
-            while (!done())
-            {
-                if (Time.realtimeSinceStartup > deadline)
-                    Assert.Fail($"timed out waiting for {what}; phase={_controller.CurrentPhase}");
-
-                AdvanceDobbyIfWaiting();
-
-                if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
-                {
-                    yield return PastTheAnticipationThreshold();
-                    if (_controller.Runner.IsAwaitingResponse)
-                        _controller.Runner.SubmitAnswer(Answer.No);
-                }
-
-                yield return null;
-            }
-        }
 
         // ------------------------------------------------- spec 9.3: backgrounding (brief A4/A5)
 
@@ -617,8 +591,9 @@ namespace OneBack.Tests
 
         /// <summary>
         /// The priming cards are shown, not scored: no TrialResult is produced for them and the
-        /// block's trial counts are unaffected. Run at tier 3, where a defect that counted
-        /// priming as trials would inflate 4 practice trials to 6 and 20 scored trials to 22.
+        /// block's trial count is unaffected. Run at tier 3, where a defect that counted priming
+        /// as trials would inflate 20 scored trials to 22. No practice trials at all here - the
+        /// main path never runs the Guided Tutorial/Practice block.
         /// </summary>
         [UnityTest]
         public IEnumerator PrimingCardsNeverBecomeTrialResults()
@@ -627,8 +602,8 @@ namespace OneBack.Tests
             _controller.BeginSession();
             yield return PlayThrough(Answer.No);
 
-            Assert.AreEqual(4, _controller.AllTrials.Count(t => t.Plan.IsPractice),
-                "priming cards leaked into the practice trial count");
+            Assert.AreEqual(0, _controller.AllTrials.Count(t => t.Plan.IsPractice),
+                "the main path should never run practice trials at all");
             Assert.AreEqual(20, _controller.AllTrials.Count(t => !t.Plan.IsPractice),
                 "priming cards leaked into the scored trial count");
         }
@@ -728,9 +703,10 @@ namespace OneBack.Tests
                 "a blur during priming did not restart the sequence from stream[0]");
 
             // The session must still recover fully: a restart costs one extra priming beat, not
-            // any trial.
+            // any trial. No practice trials at all - the main path never runs the Guided
+            // Tutorial/Practice block.
             yield return PlayThrough(Answer.No);
-            Assert.AreEqual(4, _controller.AllTrials.Count(t => t.Plan.IsPractice));
+            Assert.AreEqual(0, _controller.AllTrials.Count(t => t.Plan.IsPractice));
             Assert.AreEqual(20, _controller.AllTrials.Count(t => !t.Plan.IsPractice));
         }
 
@@ -1040,7 +1016,9 @@ namespace OneBack.Tests
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Instructions,
                 "the instructions screen");
-            ReleaseGateIfOpen();
+
+            // The Guided Tutorial is no longer on the main path - only "how to play" reaches it.
+            Click(_refs.HowToPlayButton);
 
             yield return WaitUntil(() => _refs.DialogueBox.activeSelf,
                 "the Guided Tutorial's dialogue box to appear");
@@ -1129,18 +1107,22 @@ namespace OneBack.Tests
         }
 
         // ------------------------------------------------------------------------- the skip button
+        //
+        // The Guided Tutorial and Practice trials no longer sit on the main path at all - a tier
+        // button on Home goes straight to the scored block (see OnTierButtonPressed). Both are
+        // reachable only through the "how to play" demo (RunHowToPlayDemo), which always returns
+        // to Home when it ends - so both skip tests below trigger the demo first, and their
+        // destination assertion is "back on Home", never "Scored".
 
         /// <summary>
-        /// Pressing SkipButton during the Guided Tutorial, then confirming "yes", should skip the
-        /// rest of the walkthrough, the 4 Practice trials, Closing, and the Ready screen entirely -
-        /// straight into the scored block, with only the one-line C-03 heads-up in between. The
-        /// confirm cuts whatever beat is on screen (T-01 here) short instantly
-        /// (DialogueController.SkipCurrentLine) rather than waiting for a real tap on it first, so
-        /// no further AdvanceDobbyIfWaiting taps are needed to clear the tutorial - only the one
-        /// tap on the C-03 heads-up itself.
+        /// Pressing SkipButton during the Guided Tutorial (inside the "how to play" demo), then
+        /// confirming "yes", should skip the rest of the walkthrough and the 4 Practice trials,
+        /// straight back to Home. The confirm cuts whatever beat is on screen (T-01 here) short
+        /// instantly (DialogueController.SkipCurrentLine) rather than waiting for a real tap on it
+        /// first, so no further AdvanceDobbyIfWaiting taps are needed to clear the tutorial.
         /// </summary>
         [UnityTest]
-        public IEnumerator PressingSkipDuringTheGuidedTutorialAndConfirmingYesSkipsStraightToScored()
+        public IEnumerator PressingSkipDuringTheHowToPlayTutorialAndConfirmingYesReturnsToHome()
         {
             SessionController.SkipGuidedTutorialForTests = false;
 
@@ -1149,7 +1131,8 @@ namespace OneBack.Tests
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Instructions,
                 "the instructions screen");
-            ReleaseGateIfOpen();
+
+            Click(_refs.HowToPlayButton);
 
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Tutorial,
@@ -1168,7 +1151,6 @@ namespace OneBack.Tests
             yield return WaitUntil(() => !_refs.SkipConfirmPanel.activeSelf,
                 "the confirm panel to close after answering");
 
-            // No Ready screen in between: this taps only the C-03 heads-up line itself.
             float deadline = Time.realtimeSinceStartup + 20f;
             while (_controller.CurrentPhase == SessionController.Phase.Tutorial)
             {
@@ -1179,32 +1161,34 @@ namespace OneBack.Tests
             }
 
             yield return WaitUntil(
-                () => _controller.CurrentPhase == SessionController.Phase.Scored,
-                "the scored block to start once the tutorial is skipped, with no Ready screen", 15f);
+                () => _controller.CurrentPhase == SessionController.Phase.Instructions,
+                "the demo to return to Home once the tutorial is skipped", 15f);
 
+            Assert.IsTrue(_refs.InstructionsScreen.activeSelf, "Home should be showing again");
             Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
-                "the skip button should hide once Tutorial/Practice are both behind us");
+                "the skip button should hide once back on Home");
             Assert.AreEqual(0, _controller.AllTrials.Count(t => t.Plan.IsPractice),
                 "skipping the tutorial via SkipButton should mean no practice trials ran either");
         }
 
         /// <summary>
-        /// Pressing SkipButton during Practice, then confirming "yes", should skip the remaining
-        /// Practice trials and Closing, straight to the Ready gate and then Scored. The skip is
+        /// Pressing SkipButton during Practice (inside the "how to play" demo), then confirming
+        /// "yes", should skip the remaining Practice trials, straight back to Home. The skip is
         /// picked up cooperatively at RunBlock's own per-trial loop boundary, not instantly -
         /// whatever trial is currently in flight (if any - pressing this as soon as Practice
         /// starts may catch none at all) still needs to be answered and finish normally first, so
-        /// this keeps answering trials exactly as normal until the scored block actually starts.
+        /// this keeps answering trials exactly as normal until the demo returns to Home.
         /// </summary>
         [UnityTest]
-        public IEnumerator PressingSkipDuringPracticeAndConfirmingYesSkipsStraightToScored()
+        public IEnumerator PressingSkipDuringHowToPlayPracticeAndConfirmingYesReturnsToHome()
         {
             _controller.BeginSession();
 
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Instructions,
                 "the instructions screen");
-            ReleaseGateIfOpen();
+
+            Click(_refs.HowToPlayButton);
 
             yield return WaitUntil(
                 () => _controller.CurrentPhase == SessionController.Phase.Practice,
@@ -1222,13 +1206,12 @@ namespace OneBack.Tests
                 "the confirm panel to close after answering");
 
             float deadline = Time.realtimeSinceStartup + 30f;
-            while (_controller.CurrentPhase != SessionController.Phase.Scored)
+            while (_controller.CurrentPhase != SessionController.Phase.Instructions)
             {
                 if (Time.realtimeSinceStartup > deadline)
-                    Assert.Fail("never reached Scored after the skip was confirmed; " +
+                    Assert.Fail("the demo never returned to Home after the skip was confirmed; " +
                                 $"phase={_controller.CurrentPhase}");
 
-                ReleaseGateIfOpen();
                 AdvanceDobbyIfWaiting();
                 if (_controller.Runner != null && _controller.Runner.IsAwaitingResponse)
                 {
@@ -1240,8 +1223,9 @@ namespace OneBack.Tests
                 yield return null;
             }
 
+            Assert.IsTrue(_refs.InstructionsScreen.activeSelf, "Home should be showing again");
             Assert.IsFalse(_refs.SkipButton.gameObject.activeSelf,
-                "the skip button should hide once Scored has started");
+                "the skip button should hide once back on Home");
             Assert.Less(_controller.AllTrials.Count(t => t.Plan.IsPractice), 4,
                 "skipping practice should leave fewer than 4 practice trials recorded");
         }

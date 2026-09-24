@@ -12,9 +12,10 @@ using UnityEngine.UI;
 namespace OneBack.Session
 {
     /// <summary>
-    /// Drives one session end to end: boot gate, instructions, practice, ready gate, scored block,
-    /// summary, telemetry. Spec sections 8.1 and 8.4 for the screen flow, 9.2 for the send policy,
-    /// 9.3 for backgrounding and abandonment, 7 for the two scores.
+    /// Drives one session end to end: boot gate, Home (tier picker), scored block, summary,
+    /// telemetry. The Guided Tutorial and Practice trials are no longer on this path at all - see
+    /// RunHowToPlayDemo for where they moved. Spec sections 8.1 and 8.4 for the screen flow, 9.2
+    /// for the send policy, 9.3 for backgrounding and abandonment, 7 for the two scores.
     ///
     /// This is where every earlier task's conclusion is either honoured or quietly undone, so the
     /// ones that were paid for in blood are named here rather than left to be rediscovered:
@@ -26,10 +27,11 @@ namespace OneBack.Session
     ///     without giving the scene another producer, and do not let the test suppression below
     ///     escape a test build.
     ///   - The gate has a PRODUCER ON EVERY SCREEN IT OPENS ON. <see cref="ReleaseGate"/> is wired
-    ///     to ScreenRefs.InstructionsButton and ScreenRefs.ReadyButton in Awake. Wiring the ready
-    ///     button alone is not enough and looks like it is: the instructions gate opens while
-    ///     ReadyScreen is INACTIVE, so no pointer event can reach that button. The instructions
-    ///     screen had no button at all until this round.
+    ///     to ScreenRefs.ReadyButton in Awake, and called directly by OnTierButtonPressed for the
+    ///     Home gate (which has no dedicated button of its own - see ScreenRefs.TierEasyButton and
+    ///     friends). Originally this was Instructions' own button; wiring the ready button alone
+    ///     was not enough and looked like it was: the instructions gate opened while ReadyScreen
+    ///     was INACTIVE, so no pointer event could reach that button.
     ///   - A trial is invalidated on <see cref="TrialRunner.IsTrialInFlight"/>, NOT on
     ///     IsAwaitingResponse. The card is on screen during the reference, blank and probe phases,
     ///     when no prompt is open - so gating on IsAwaitingResponse leaves the trial scoreable in
@@ -87,11 +89,11 @@ namespace OneBack.Session
 
         /// <summary>
         /// Set by <see cref="HandleSkipButtonPress"/> when the patient confirms "yes" to skipping
-        /// the 4 Practice trials. Checked at the TOP of RunBlock's per-trial loop (practice only,
-        /// never scored) so a confirmed skip never cuts a trial off mid-flight - it only ever
-        /// takes effect between trials, the same boundary <see cref="_pauseRequested"/> already
-        /// uses. Also checked right after RunBlock(practice: true) returns to decide whether to
-        /// still run RunClosingDialogue.
+        /// the rest of the "how to play" demo's 4 Practice trials (RunHowToPlayDemo - Practice no
+        /// longer runs on the main path at all). Checked at the TOP of RunBlock's per-trial loop
+        /// (practice only, never scored) so a confirmed skip never cuts a trial off mid-flight - it
+        /// only ever takes effect between trials, the same boundary <see cref="_pauseRequested"/>
+        /// already uses.
         /// </summary>
         private bool _skipPracticeRequested;
 
@@ -180,18 +182,18 @@ namespace OneBack.Session
         public static bool SuppressAutoStartForTests;
 
         /// <summary>
-        /// Skips the tap-gated dialogue overlay (the Guided Tutorial before practice, and the
-        /// Closing sequence after it) during <see cref="RunSession"/>, for suites written before
-        /// either existed.
+        /// Skips the Guided Tutorial's own tap-gated dialogue overlay during
+        /// <see cref="RunHowToPlayDemo"/>, for suites written before it existed. The Guided
+        /// Tutorial no longer runs on the main <see cref="RunSession"/> path at all - only the
+        /// "how to play" demo reaches it - but this flag still guards that one call site.
         ///
-        /// Both are genuinely interactive - <see cref="GuidedTutorialRunner.Run"/> waits on real
-        /// dialogue-advance taps and a real Yes/No press, and RunClosingDialogue waits on four
-        /// more advance taps - and <see cref="GuidedTutorialRunner"/> already has its own direct,
+        /// <see cref="GuidedTutorialRunner.Run"/> is genuinely interactive - it waits on real
+        /// dialogue-advance taps and a real Yes/No press - and already has its own direct,
         /// tap-driving PlayMode tests (GuidedTutorialRunnerTests) that exercise it end to end.
-        /// SessionFlowTests' PlayThrough/PlayIntoTheScoredBlock/AnswerPromptsUntil helpers only
-        /// ever drive TrialRunner's real prompt and the two screen-gate buttons; left wired in
-        /// unconditionally, every one of those tests would stall forever on a dialogue tap nothing
-        /// in that file simulates, rather than reaching Summary/Ready/Scored as they assert.
+        /// SessionFlowTests' PlayThrough/PlayIntoTheScoredBlock helpers only ever drive
+        /// TrialRunner's real prompt and the screen-gate buttons; left wired in unconditionally,
+        /// every one of those tests would stall forever on a dialogue tap nothing in that file
+        /// simulates, rather than reaching Summary/Scored as they assert.
         ///
         /// Defaults true - the opposite of <see cref="SuppressAutoStartForTests"/> - precisely so
         /// the existing suite keeps passing without being rewritten to drive dialogue taps and
@@ -381,81 +383,13 @@ namespace OneBack.Session
             _gameScorer = new GameScorer(_context.Config);
             BuildRunner();
 
-            _refs.Show(_refs.TrialScreen);
-
-            // Labelled here, not just in RunBlock below: the Guided Tutorial's T-07 beat asks the
-            // patient to tap Yes/No before RunBlock ever runs, and the two buttons ship blank in
-            // the saved scene (populated at runtime). RunBlock's own SetButtonLabel calls are left
-            // in place and are simply redundant once practice starts.
-            SetButtonLabel(_refs.YesButton, Strings.Yes);
-            SetButtonLabel(_refs.NoButton, Strings.No);
-
-            // Visible for the whole Tutorial + Practice stretch (RunBlock(practice: true) flips
-            // CurrentPhase to Phase.Practice on its own below; SkipButton stays shown across that
-            // transition), hidden again before Ready/Scored - see HandleSkipButtonPress.
-            CurrentPhase = Phase.Tutorial;
-            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(true);
-
-#if UNITY_INCLUDE_TESTS
-            if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
-#else
-            yield return _tutorial.Run();
-#endif
-
-            // A "yes, I've played before" answer to the tutorial's own have-you-played-before
-            // question, or a confirmed tap on SkipButton during the tutorial (both set
-            // GuidedTutorialRunner.SkippedToScored), skips the 4 Practice trials and the full
-            // Closing beat entirely - straight into the scored block, with only the one-line
-            // "twenty real cards now" heads-up (RunSkipClosingDialogue) so the patient isn't
-            // dropped into it with no transition at all. Same for a confirmed SkipButton tap
-            // during Practice. Neither case shows the Ready screen: the patient just told the game
-            // to skip ahead, so asking "ready to begin?" right after is asking the same question
-            // twice. When Run() itself was skipped for tests, SkippedToScored is left at its
-            // default (false), so this still runs Practice/Closing/Ready exactly as before.
-            bool skippedStraightIn = _tutorial.SkippedToScored;
-
-            if (!_tutorial.SkippedToScored)
-            {
-                yield return RunBlock(practice: true);
-
-                if (!_skipPracticeRequested)
-                {
-#if UNITY_INCLUDE_TESTS
-                    if (!SkipGuidedTutorialForTests) yield return RunClosingDialogue();
-#else
-                    yield return RunClosingDialogue();
-#endif
-                }
-                else
-                {
-                    skippedStraightIn = true;
-#if UNITY_INCLUDE_TESTS
-                    if (!SkipGuidedTutorialForTests) yield return RunSkipClosingDialogue();
-#else
-                    yield return RunSkipClosingDialogue();
-#endif
-                }
-            }
-            else
-            {
-#if UNITY_INCLUDE_TESTS
-                if (!SkipGuidedTutorialForTests) yield return RunSkipClosingDialogue();
-#else
-                yield return RunSkipClosingDialogue();
-#endif
-            }
-
-            if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
-
-            if (!skippedStraightIn)
-            {
-                CurrentPhase = Phase.Ready;
-                _refs.Show(_refs.ReadyScreen);
-                _refs.ReadyTitleText.text = Strings.ReadyTitle;
-                SetButtonLabel(_refs.ReadyButton, Strings.ReadyButton);
-                yield return WaitForGate();
-            }
-
+            // Straight into the 20 scored trials - no Guided Tutorial, no Practice, no separate
+            // Ready gate on this path. Both are still reachable, just not here: the Home screen's
+            // "how to play" button (RunHowToPlayDemo) runs the exact same Guided Tutorial +
+            // Practice trials as a replayable demo that always returns to Home rather than leading
+            // into the scored block - see RunHowToPlayDemo's own comment. ReadyScreen/ReadyButton
+            // are untouched: they remain the blur-pause resume control (PauseUntilThePatientIsReady
+            // below), just no longer a pre-session gate.
             yield return RunBlock(practice: false);
 
             yield return ShowSummary();
@@ -551,10 +485,10 @@ namespace OneBack.Session
 
         /// <summary>
         /// Uses whichever tier is currently highlighted on Home - TrialRunner.Bind needs a concrete
-        /// TierConfig and a demo run has no other source of one. Deliberately skips Closing
-        /// (RunClosingDialogue/RunSkipClosingDialogue): that dialogue's copy ("twenty real cards
-        /// now, this time it counts") describes the real scored block, which this demo never leads
-        /// into - it always returns to Home instead, however the walkthrough ended (finished
+        /// TierConfig and a demo run has no other source of one. Deliberately skips the old Closing
+        /// beat (C-01..C-04, MascotDialogueStrings.Closing*): that dialogue's copy ("twenty real
+        /// cards now, this time it counts") describes the real scored block, which this demo never
+        /// leads into - it always returns to Home instead, however the walkthrough ended (finished
         /// naturally, "yes I've played before" from T-02a, or a confirmed SkipButton tap - all of
         /// them already exit Run()/RunBlock cleanly on their own; none of them need special-casing
         /// here beyond "stop and go back to Home").
@@ -912,31 +846,11 @@ namespace OneBack.Session
             _refs.PracticeBadge.text = practice ? Strings.PracticeBadge : string.Empty;
         }
 
-        /// <summary>
-        /// Spec's Closing beat (C-01..C-04): four tap-gated lines after the practice block ends
-        /// and before the Ready gate opens onto the scored block.
-        /// </summary>
-        private IEnumerator RunClosingDialogue()
-        {
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingPraise, _timeScale);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingEncouragement, _timeScale);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext, _timeScale);
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingReady, _timeScale);
-            _dialogue.Hide();
-        }
-
-        /// <summary>
-        /// One-line stand-in for <see cref="RunClosingDialogue"/> when the patient skipped the
-        /// tutorial and/or practice (SkippedToScored or _skipPracticeRequested) - C-03 only
-        /// ("twenty real cards now, this time it counts"), advance-on-tap, then hide. The other
-        /// three Closing lines (praise/encouragement/"ready?") assume the patient just finished
-        /// Practice, which is false here.
-        /// </summary>
-        private IEnumerator RunSkipClosingDialogue()
-        {
-            yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.ClosingWhatsNext, _timeScale);
-            _dialogue.Hide();
-        }
+        // The old Closing beat (C-01..C-04, MascotDialogueStrings.Closing*) that used to run here
+        // between Practice and the Ready gate was removed along with the Ready gate itself - the
+        // main path goes from Home straight into the 20 scored trials (RunSession), and
+        // RunHowToPlayDemo deliberately never leads into anything Closing's copy describes. See
+        // RunHowToPlayDemo's own comment.
 
         private IEnumerator ShowSummary()
         {

@@ -29,11 +29,12 @@ namespace OneBack.Session
 
         /// <summary>
         /// True once Run() completes if the patient answered "yes" to TutorialHavePlayedBefore -
-        /// meaning the rest of the walkthrough, the 4 Practice trials, and Closing were all skipped,
-        /// straight to the 20 scored trials. False (the default) covers both "answered no, ran the
-        /// full walkthrough" and "Run() has not completed yet". SessionController reads this right
-        /// after yielding on Run() to decide whether to still run RunBlock(practice: true) and
-        /// RunClosingDialogue().
+        /// meaning the rest of the walkthrough and the 4 Practice trials were both skipped. False
+        /// (the default) covers both "answered no, ran the full walkthrough" and "Run() has not
+        /// completed yet". This runner and Run() only ever execute inside
+        /// SessionController.RunHowToPlayDemo now (the Guided Tutorial is no longer on the main
+        /// session path at all), which reads this right after yielding on Run() to decide whether
+        /// to still run RunBlock(practice: true) before returning to Home either way.
         /// </summary>
         public bool SkippedToScored { get; private set; }
 
