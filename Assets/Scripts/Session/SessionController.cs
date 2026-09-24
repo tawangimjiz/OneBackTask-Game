@@ -443,9 +443,9 @@ namespace OneBack.Session
         }
 
         /// <summary>
-        /// Shows the Home screen: title, tier picker (labels + highlight on whichever tier
-        /// _context.Config currently holds), and the "how to play" button. Called once when the
-        /// session first reaches Home, and again every time RunHowToPlayDemo returns to it.
+        /// Shows the Home screen: title, tier picker labels, and the "how to play" button. Called
+        /// once when the session first reaches Home, and again every time RunHowToPlayDemo returns
+        /// to it.
         ///
         /// InstructionsBodyText/InstructionsExampleCards are filled (so the sprites are real, per
         /// spec 8.4) and then immediately hidden, permanently - the worked-example text/card reveal
@@ -462,7 +462,6 @@ namespace OneBack.Session
             _refs.InstructionsTitleText.text = Strings.HomeTitle;
             SetButtonLabel(_refs.HowToPlayButton, Strings.InstructionsTitle);
             SetTierButtonLabels();
-            UpdateTierButtonHighlights(_context.Config.Tier);
 
             _refs.InstructionsBodyText.text = string.Empty;
             ShowTheWorkedExample();
@@ -484,8 +483,10 @@ namespace OneBack.Session
         }
 
         /// <summary>
-        /// Uses whichever tier is currently highlighted on Home - TrialRunner.Bind needs a concrete
-        /// TierConfig and a demo run has no other source of one. Deliberately skips the old Closing
+        /// Uses whichever tier _context.Config currently holds (the URL/default value - a tier
+        /// button press leaves Home for good, so "how to play" is only ever reachable before one
+        /// has been pressed). TrialRunner.Bind needs a concrete TierConfig and a demo run has no
+        /// other source of one. Deliberately skips the old Closing
         /// beat (C-01..C-04, MascotDialogueStrings.Closing*): that dialogue's copy ("twenty real
         /// cards now, this time it counts") describes the real scored block, which this demo never
         /// leads into - it always returns to Home instead, however the walkthrough ended (finished
@@ -537,6 +538,12 @@ namespace OneBack.Session
         /// session. ReleaseGate is a no-op if the gate the SINGLE RunSession WaitForGate() call is
         /// waiting on has already been released - harmless if this fires more than once, e.g. a
         /// tier tap after returning from the "how to play" demo.
+        ///
+        /// No per-tier highlight any more: a tap on ANY tier button leaves Home immediately, so
+        /// there is never a moment where "the currently selected tier" is something the patient
+        /// could see and reconsider - the three buttons all look identical (Button's own
+        /// normal/highlighted/pressed ColorBlock, set once at scene-build time, handles hover/press
+        /// feedback instead - see Assets/Editor/StyleHomeButtons.cs).
         /// </summary>
         private void OnTierButtonPressed(int tier)
         {
@@ -544,25 +551,7 @@ namespace OneBack.Session
 
             Sfx.PlayTap();
             _context.OverrideTier(tier);
-            UpdateTierButtonHighlights(tier);
             ReleaseGate();
-        }
-
-        private static readonly Color TierSelectedColor = new Color(0.85f, 0.45f, 0.15f, 1f);
-        private static readonly Color TierUnselectedColor = new Color(0.20f, 0.20f, 0.26f, 0.92f);
-
-        private void UpdateTierButtonHighlights(int selectedTier)
-        {
-            SetTierButtonSelected(_refs.TierEasyButton, selectedTier == 1);
-            SetTierButtonSelected(_refs.TierMediumButton, selectedTier == 2);
-            SetTierButtonSelected(_refs.TierHardButton, selectedTier == 3);
-        }
-
-        private static void SetTierButtonSelected(Button button, bool selected)
-        {
-            if (button == null) return;
-            var image = button.GetComponent<Image>();
-            if (image != null) image.color = selected ? TierSelectedColor : TierUnselectedColor;
         }
 
         /// <summary>
