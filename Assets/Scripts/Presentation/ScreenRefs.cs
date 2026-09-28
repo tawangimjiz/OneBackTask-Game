@@ -38,7 +38,20 @@ namespace OneBack.Presentation
         public TMP_Text ScoreText;
         public TMP_Text PromptText;
         public TMP_Text FeedbackText;
+
+        /// <summary>
+        /// Glyph shown inside FeedbackIconBadge (Strings.IconFor). Child of the badge, stretched
+        /// to fill it - see PositionFeedbackIcon for where the pair sits.
+        /// </summary>
         public TMP_Text FeedbackIcon;
+
+        /// <summary>
+        /// Colour-coded background behind FeedbackIcon - green/red/neutral per
+        /// FeedbackPalette.For, so colour is a THIRD cue alongside the glyph and FeedbackText,
+        /// never the only one (spec 8.8). TrialRunner.SetFeedback enables/recolours it each
+        /// trial; PositionFeedbackIcon below only knows where it sits on screen.
+        /// </summary>
+        public Image FeedbackIconBadge;
         public TMP_Text PracticeBadge;
         public CanvasGroup ResponsePanel;
         public Button YesButton;
@@ -154,6 +167,36 @@ namespace OneBack.Presentation
                                       TrialScreen, SummaryScreen, ErrorScreen })
             {
                 if (s != null) s.SetActive(s == screen);
+            }
+        }
+
+        /// <summary>
+        /// Moves FeedbackIconBadge between its two pin points: beside Score on the ordinary
+        /// trial screen, or beside SkipButton for the span SessionController.RunHowToPlayDemo has
+        /// it on screen (Guided Tutorial + the practice trials). Both pin the badge's own RIGHT
+        /// edge to its neighbour's LEFT edge, so neither a long Score string nor a resized
+        /// SkipButton can ever grow into it.
+        /// </summary>
+        public void PositionFeedbackIcon(bool nearSkip)
+        {
+            if (FeedbackIconBadge == null) return;
+            var rt = FeedbackIconBadge.rectTransform;
+            rt.sizeDelta = new Vector2(72f, 72f);
+
+            if (nearSkip)
+            {
+                // AddSkipUI's SkipButton anchors: (0.82,0.90)-(0.98,0.97).
+                rt.pivot = new Vector2(1f, 0.5f);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.82f, (0.90f + 0.97f) * 0.5f);
+                rt.anchoredPosition = new Vector2(-10f, 0f);
+            }
+            else
+            {
+                // BuildMainGameScene's Score band: left edge at 1 - SideLabelWidthFraction,
+                // top row inset TopRowInset - see LayoutMath.
+                rt.pivot = new Vector2(1f, 1f);
+                rt.anchorMin = rt.anchorMax = new Vector2(1f - LayoutMath.SideLabelWidthFraction, 1f);
+                rt.anchoredPosition = new Vector2(-10f, -LayoutMath.TopRowInset);
             }
         }
     }

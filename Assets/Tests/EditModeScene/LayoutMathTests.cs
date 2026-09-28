@@ -249,22 +249,18 @@ namespace OneBack.Presentation.EditorTests
         }
 
         /// <summary>
-        /// Spec 8.2's feedback is a "centre overlay" and may cover the card, but spec 8.8 requires
-        /// the icon and the text to be read TOGETHER - so those two may never cover each other,
-        /// nor the prompt. In landscape they previously overlapped by 30-40 units.
+        /// Spec 8.2's FeedbackText is a "centre overlay" and may cover the card, but must never
+        /// cover the prompt above it.
+        ///
+        /// The feedback ICON no longer shares this band - it is a corner badge pinned beside
+        /// Score/SkipButton (see ScreenRefs.PositionFeedbackIcon), so it cannot collide with
+        /// FeedbackText by construction rather than by measurement, and is not checked here.
         /// </summary>
         [TestCaseSource(nameof(Devices))]
-        public void FeedbackIconAndTextNeverCoverEachOtherOrThePrompt(float w, float h, string device)
+        public void FeedbackTextNeverCoversThePrompt(float w, float h, string device)
         {
-            float iconBottom = LayoutMath.FeedbackIconAnchorY * h - LayoutMath.FeedbackIconHeight * 0.5f;
-            float textTop = LayoutMath.FeedbackTextAnchorY * h + LayoutMath.FeedbackTextHeight * 0.5f;
             float textBottom = LayoutMath.FeedbackTextAnchorY * h - LayoutMath.FeedbackTextHeight * 0.5f;
             float promptTop = LayoutMath.PromptAnchorY * h + LayoutMath.PromptHeight * 0.5f;
-
-            Assert.That(iconBottom, Is.GreaterThanOrEqualTo(textTop),
-                $"{device}: feedback icon and feedback text overlap by " +
-                $"{textTop - iconBottom:F1} units. Spec 8.8 wants text AND icon AND colour, so an " +
-                "icon sitting on the words degrades three cues to two.");
 
             Assert.That(textBottom, Is.GreaterThanOrEqualTo(promptTop),
                 $"{device}: feedback text overlaps the prompt by {promptTop - textBottom:F1} units.");

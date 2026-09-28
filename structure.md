@@ -387,7 +387,8 @@ betting on one form factor.
 | YES / NO buttons | Bottom-anchored · each **≥ 25% screen width**, **≥ 120px tall** |
 | Trial counter | Top-left |
 | Score | Top-right |
-| Feedback | Centre overlay |
+| Feedback text | Centre overlay |
+| Feedback icon (✓/✗ badge) | Top-right, beside Score — beside the Skip button during the Guided Tutorial / Practice trials |
 
 Button targets sit far above the 44px minimum because **tremor is common in this population**.
 

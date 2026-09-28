@@ -385,7 +385,8 @@ namespace OneBack.Session
                     PrePromptTapCount = _prePromptTaps
                 };
 
-                SetFeedback(Strings.FeedbackFor(result.Outcome), Strings.IconFor(result.Outcome));
+                SetFeedback(Strings.FeedbackFor(result.Outcome), Strings.IconFor(result.Outcome),
+                            result.Outcome);
                 Sfx.PlayForOutcome(result.Outcome);
                 EnterPhase(PhaseFeedback);
                 yield return Wait(_cfg.FeedbackMs);
@@ -608,11 +609,20 @@ namespace OneBack.Session
             }
         }
 
-        private void SetFeedback(string text, string icon)
+        private void SetFeedback(string text, string icon, TrialOutcome? outcome = null)
         {
             if (_refs == null) return;
             if (_refs.FeedbackText != null) _refs.FeedbackText.text = text ?? string.Empty;
             if (_refs.FeedbackIcon != null) _refs.FeedbackIcon.text = icon ?? string.Empty;
+
+            // Badge colour is the THIRD cue spec 8.8 wants alongside the glyph and the sentence -
+            // only lit while an outcome is actually on screen, not during the null,null clears
+            // that open/close every trial.
+            if (_refs.FeedbackIconBadge != null)
+            {
+                _refs.FeedbackIconBadge.enabled = outcome.HasValue;
+                if (outcome.HasValue) _refs.FeedbackIconBadge.color = FeedbackPalette.For(outcome.Value);
+            }
         }
     }
 }

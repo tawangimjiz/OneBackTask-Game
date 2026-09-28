@@ -248,11 +248,24 @@ namespace OneBack.EditorTools
             refs.PromptText = WideLabel("Prompt", screen.transform, "", 44, Ink,
                 LayoutMath.PromptAnchorY, LayoutMath.PromptHeight);
 
-            // Spec 8.2 calls feedback a "centre overlay", so it is allowed over the card - but
-            // spec 8.8 needs the icon and the text read TOGETHER, so they may never overlap each
-            // other or the prompt. These two fractions are what clears that at H = 1095.
-            refs.FeedbackIcon = WideLabel("FeedbackIcon", screen.transform, "", 96, Ink,
-                LayoutMath.FeedbackIconAnchorY, LayoutMath.FeedbackIconHeight);
+            // Feedback icon: a small colour-coded badge, corner-pinned beside Score (or beside
+            // SkipButton during the Guided Tutorial/Practice demo - see
+            // ScreenRefs.PositionFeedbackIcon), not a centre-overlay glyph. Spec 8.8 only
+            // requires text + icon + colour to appear TOGETHER for an outcome, not that they sit
+            // next to each other on screen.
+            var badgeGO = new GameObject("FeedbackIconBadge", typeof(RectTransform), typeof(Image));
+            badgeGO.transform.SetParent(screen.transform, false);
+            var badgeImage = badgeGO.GetComponent<Image>();
+            badgeImage.color = Muted;
+            badgeImage.raycastTarget = false;
+            refs.FeedbackIconBadge = badgeImage;
+
+            refs.FeedbackIcon = Label("FeedbackIcon", badgeGO.transform, "", 50, Color.white,
+                                      Vector2.zero, Vector2.one, Vector2.zero);
+            refs.FeedbackIcon.rectTransform.offsetMin = Vector2.zero;
+            refs.FeedbackIcon.rectTransform.offsetMax = Vector2.zero;
+
+            refs.PositionFeedbackIcon(nearSkip: false);
 
             refs.FeedbackText = WideLabel("FeedbackText", screen.transform, "", 46, Ink,
                 LayoutMath.FeedbackTextAnchorY, LayoutMath.FeedbackTextHeight);

@@ -540,6 +540,7 @@ namespace OneBack.Session
 
             CurrentPhase = Phase.Tutorial;
             if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(true);
+            _refs.PositionFeedbackIcon(nearSkip: true);
 
 #if UNITY_INCLUDE_TESTS
             if (!SkipGuidedTutorialForTests) yield return _tutorial.Run();
@@ -551,6 +552,7 @@ namespace OneBack.Session
                 yield return RunBlock(practice: true);
 
             if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
+            _refs.PositionFeedbackIcon(nearSkip: false);
 
             CurrentPhase = Phase.Instructions;
             ShowHomeScreen();
@@ -1105,6 +1107,7 @@ namespace OneBack.Session
             if (_refs == null) return;
             if (_refs.SkipButton != null) _refs.SkipButton.gameObject.SetActive(false);
             if (_refs.SkipConfirmPanel != null) _refs.SkipConfirmPanel.SetActive(false);
+            _refs.PositionFeedbackIcon(nearSkip: false);
         }
 
         private void Fail(string patientMessage, string logDetail)

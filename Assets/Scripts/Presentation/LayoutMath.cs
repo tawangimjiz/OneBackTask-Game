@@ -78,15 +78,17 @@ namespace OneBack.Presentation
         public const float PromptHeight = 120f;
 
         /// <summary>
-        /// Feedback is a spec 8.2 "centre overlay": it is allowed to sit over the card, but the
-        /// icon and the text have to be readable TOGETHER (spec 8.8), so they may never overlap
-        /// each other or the prompt. 0.45 / 0.61 is the smallest separation that clears
-        /// (140 + 160)/2 + gutter at H = 1095.
+        /// FeedbackText is a spec 8.2 "centre overlay": it is allowed to sit over the card, but
+        /// spec 8.8 requires it never overlap the prompt.
+        ///
+        /// The feedback ICON no longer lives in this band - see ScreenRefs.PositionFeedbackIcon.
+        /// It moved to a corner badge (beside Score, or beside SkipButton during the Guided
+        /// Tutorial/Practice demo) per a later iteration's own instruction; spec 8.8 only requires
+        /// text + icon + colour to appear TOGETHER for an outcome, not that they sit next to each
+        /// other on screen. See structure.md 8.2's amended Feedback row.
         /// </summary>
         public const float FeedbackTextAnchorY = 0.45f;
         public const float FeedbackTextHeight = 160f;
-        public const float FeedbackIconAnchorY = 0.61f;
-        public const float FeedbackIconHeight = 140f;
 
         /// <summary>Distance from the top of the canvas to the top of the Counter/Badge/Score row.</summary>
         public const float TopRowInset = 60f;
