@@ -5,6 +5,7 @@ using NUnit.Framework;
 using OneBack.Core;
 using OneBack.Presentation;
 using OneBack.Session;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
@@ -75,6 +76,33 @@ namespace OneBack.Tests
             _refs.NoButton = noGo.GetComponent<Button>();
             _refs.YesPress = yesGo.GetComponent<PressOnsetTarget>();
             _refs.NoPress = noGo.GetComponent<PressOnsetTarget>();
+
+            // Minimal feedback badge rig - see FeedbackMarkAndBadgeMatchTheOutcome. Not wired for
+            // every test above; SetFeedback null-checks each of these, so their absence is not
+            // what those tests exercise.
+            var scoreGo = new GameObject("Score", typeof(TextMeshProUGUI));
+            scoreGo.transform.SetParent(canvasGo.transform, false);
+            _refs.ScoreText = scoreGo.GetComponent<TextMeshProUGUI>();
+
+            var badgeGo = new GameObject("FeedbackIconBadge", typeof(Image));
+            badgeGo.transform.SetParent(canvasGo.transform, false);
+            _refs.FeedbackIconBadge = badgeGo.GetComponent<Image>();
+
+            var feedbackTextGo = new GameObject("FeedbackText", typeof(TextMeshProUGUI));
+            feedbackTextGo.transform.SetParent(canvasGo.transform, false);
+            _refs.FeedbackText = feedbackTextGo.GetComponent<TextMeshProUGUI>();
+
+            var feedbackIconGo = new GameObject("FeedbackIcon", typeof(TextMeshProUGUI));
+            feedbackIconGo.transform.SetParent(badgeGo.transform, false);
+            _refs.FeedbackIcon = feedbackIconGo.GetComponent<TextMeshProUGUI>();
+
+            _refs.FeedbackCheckMark = new GameObject("CheckMark");
+            _refs.FeedbackCheckMark.transform.SetParent(badgeGo.transform, false);
+            _refs.FeedbackCheckMark.SetActive(false);
+
+            _refs.FeedbackCrossMark = new GameObject("CrossMark");
+            _refs.FeedbackCrossMark.transform.SetParent(badgeGo.transform, false);
+            _refs.FeedbackCrossMark.SetActive(false);
 
             // As BuildMainGameScene leaves it: a fresh CanvasGroup is alpha 1, interactable,
             // blocksRaycasts. Run() has to close it before anything else happens.
@@ -193,6 +221,50 @@ namespace OneBack.Tests
                 "The Tier 1 phase order is wrong. If 'blank' is missing, a match trial shows the " +
                 "same sprite twice with no transition and the patient can answer YES without " +
                 "recalling anything - spec 6.1.");
+        }
+
+        /// <summary>
+        /// Spec 8.8's three cues (mark, colour, sentence) at the exact instant "feedback" fires -
+        /// sampled from OnPhaseChangedForTests rather than after the coroutine returns, since
+        /// SetFeedback runs synchronously right before EnterPhase(PhaseFeedback) and TrialRunner
+        /// does not keep that state around afterwards.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator FeedbackMarkAndBadgeMatchTheOutcome()
+        {
+            BindTier(1);
+            _runner.TimeScaleForTests = 0.05f;
+
+            bool checkActiveAtFeedback = false;
+            bool crossActiveAtFeedback = false;
+            Color badgeColorAtFeedback = default;
+            string glyphAtFeedback = null;
+
+            _runner.OnPhaseChangedForTests = phase =>
+            {
+                if (phase != "feedback") return;
+                checkActiveAtFeedback = _refs.FeedbackCheckMark.activeSelf;
+                crossActiveAtFeedback = _refs.FeedbackCrossMark.activeSelf;
+                badgeColorAtFeedback = _refs.FeedbackIconBadge.color;
+                glyphAtFeedback = _refs.FeedbackIcon.text;
+            };
+
+            TrialResult result = null;
+            _runner.StartCoroutine(_runner.Run(Plan(false), r => result = r));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            yield return PastTheAnticipationThreshold();
+            _runner.SubmitAnswer(Answer.No); // non-target, correctly rejected
+            while (result == null) yield return null;
+
+            Assert.AreEqual(TrialOutcome.CorrectRejection, result.Outcome,
+                "test setup assumption: a considered No on a non-target trial is a CorrectRejection.");
+            Assert.IsTrue(checkActiveAtFeedback, "CorrectRejection must show the tick mark.");
+            Assert.IsFalse(crossActiveAtFeedback, "CorrectRejection must not show the cross mark.");
+            Assert.AreEqual(FeedbackPalette.Correct, badgeColorAtFeedback,
+                "badge must carry the Correct colour alongside the tick - spec 8.8.");
+            Assert.AreEqual(string.Empty, glyphAtFeedback,
+                "the tick mark replaces FeedbackIcon's text glyph for Correct, not sits beside it.");
         }
 
         [UnityTest]
