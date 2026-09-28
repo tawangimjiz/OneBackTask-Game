@@ -26,7 +26,7 @@ namespace OneBack.Presentation
         /// inverse of Dark below, chosen so switching themes reads as a clean swap rather than two
         /// unrelated palettes.</summary>
         public static ThemeColors Light { get; } = new ThemeColors(
-            background: new Color(0.98f, 0.95f, 0.87f, 1f),
+            background: new Color(0.953f, 0.949f, 0.933f, 1f), // #F3F2EE
             textPrimary: new Color(0.12f, 0.12f, 0.15f, 1f));
 
         /// <summary>Matches the dark navy this app already shipped with before theming existed -
