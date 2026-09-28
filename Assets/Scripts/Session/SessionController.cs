@@ -733,6 +733,11 @@ namespace OneBack.Session
                 _refs.ScoreText.text = practice
                     ? string.Empty
                     : $"{Strings.ScoreLabel} {_gameScorer.DisplayPoints}";
+                // Re-hugs the badge to the freshly-rendered score width - see
+                // ScreenRefs.PositionFeedbackIcon. A no-op while the Skip button is showing:
+                // RunHowToPlayDemo already pinned the badge next to it instead.
+                if (_refs.SkipButton == null || !_refs.SkipButton.gameObject.activeSelf)
+                    _refs.PositionFeedbackIcon(nearSkip: false);
 
                 // Shown, but not scored. See ContaminatedTrialsAfterAnInterruption.
                 if (_contaminatedTrialsRemaining > 0)

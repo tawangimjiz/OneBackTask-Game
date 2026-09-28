@@ -46,12 +46,21 @@ namespace OneBack.Presentation
         public TMP_Text FeedbackIcon;
 
         /// <summary>
-        /// Colour-coded background behind FeedbackIcon - green/red/neutral per
-        /// FeedbackPalette.For, so colour is a THIRD cue alongside the glyph and FeedbackText,
+        /// Colour-coded circular background behind the feedback marks - green/red/neutral per
+        /// FeedbackPalette.For, so colour is a THIRD cue alongside the mark and FeedbackText,
         /// never the only one (spec 8.8). TrialRunner.SetFeedback enables/recolours it each
         /// trial; PositionFeedbackIcon below only knows where it sits on screen.
         /// </summary>
         public Image FeedbackIconBadge;
+
+        /// <summary>
+        /// The real tick/cross marks (spec 8.8's "easier to see" icon), shown instead of
+        /// FeedbackIcon's text glyph for a Correct/Wrong outcome - see TrialRunner.SetFeedback.
+        /// FeedbackIcon's glyph (…, !, -) still covers Omission/Anticipation/Invalidated, which
+        /// spec 8.8's own "never call it wrong" reasoning keeps out of both of these.
+        /// </summary>
+        public GameObject FeedbackCheckMark;
+        public GameObject FeedbackCrossMark;
         public TMP_Text PracticeBadge;
         public CanvasGroup ResponsePanel;
         public Button YesButton;
@@ -177,6 +186,10 @@ namespace OneBack.Presentation
         /// edge to its neighbour's LEFT edge, so neither a long Score string nor a resized
         /// SkipButton can ever grow into it.
         /// </summary>
+        /// <summary>Gap kept between the badge and whatever it is hugging - SkipButton, or the
+        /// actual rendered Score digits (not just Score's fixed-width band).</summary>
+        private const float FeedbackIconGutter = 14f;
+
         public void PositionFeedbackIcon(bool nearSkip)
         {
             if (FeedbackIconBadge == null) return;
@@ -188,15 +201,24 @@ namespace OneBack.Presentation
                 // AddSkipUI's SkipButton anchors: (0.82,0.90)-(0.98,0.97).
                 rt.pivot = new Vector2(1f, 0.5f);
                 rt.anchorMin = rt.anchorMax = new Vector2(0.82f, (0.90f + 0.97f) * 0.5f);
-                rt.anchoredPosition = new Vector2(-10f, 0f);
+                rt.anchoredPosition = new Vector2(-FeedbackIconGutter, 0f);
             }
             else
             {
-                // BuildMainGameScene's Score band: left edge at 1 - SideLabelWidthFraction,
-                // top row inset TopRowInset - see LayoutMath.
-                rt.pivot = new Vector2(1f, 1f);
-                rt.anchorMin = rt.anchorMax = new Vector2(1f - LayoutMath.SideLabelWidthFraction, 1f);
-                rt.anchoredPosition = new Vector2(-10f, -LayoutMath.TopRowInset);
+                // Hugs the RIGHT-ALIGNED text ScoreText is actually showing, not Score's whole
+                // fixed-width band - a bare "0" and "คะแนน 12" must not leave the same visible
+                // gap. Anchored at the same top-right corner (1,1) ScoreText's own right edge is
+                // offset from (its anchorMax.x=1, offsetMax.x=-SideLabelInset - see
+                // BuildMainGameScene's TopRowLabel call for Score), so this sits exactly
+                // FeedbackIconGutter units left of wherever the score digits actually start.
+                float textWidth = (ScoreText != null && !string.IsNullOrEmpty(ScoreText.text))
+                    ? ScoreText.preferredWidth
+                    : 0f;
+                rt.pivot = Vector2.one;
+                rt.anchorMin = rt.anchorMax = Vector2.one;
+                rt.anchoredPosition = new Vector2(
+                    -(LayoutMath.SideLabelInset + textWidth + FeedbackIconGutter),
+                    -LayoutMath.TopRowInset);
             }
         }
     }

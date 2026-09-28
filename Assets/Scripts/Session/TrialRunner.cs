@@ -613,9 +613,22 @@ namespace OneBack.Session
         {
             if (_refs == null) return;
             if (_refs.FeedbackText != null) _refs.FeedbackText.text = text ?? string.Empty;
-            if (_refs.FeedbackIcon != null) _refs.FeedbackIcon.text = icon ?? string.Empty;
 
-            // Badge colour is the THIRD cue spec 8.8 wants alongside the glyph and the sentence -
+            // Correct/Wrong get the real tick/cross marks; the three outcomes FeedbackPalette
+            // treats as neutral (Omission/Anticipation/Invalidated) keep FeedbackIcon's text
+            // glyph (…, !, -) instead - see Strings.FeedbackFor's own comment on why none of
+            // those three may read as a wrong answer.
+            FeedbackKind kind = outcome.HasValue ? FeedbackPalette.KindFor(outcome.Value) : FeedbackKind.Neutral;
+            bool showCheck = outcome.HasValue && kind == FeedbackKind.Correct;
+            bool showCross = outcome.HasValue && kind == FeedbackKind.Wrong;
+            bool showGlyph = outcome.HasValue && kind == FeedbackKind.Neutral;
+
+            if (_refs.FeedbackIcon != null)
+                _refs.FeedbackIcon.text = showGlyph ? (icon ?? string.Empty) : string.Empty;
+            if (_refs.FeedbackCheckMark != null) _refs.FeedbackCheckMark.SetActive(showCheck);
+            if (_refs.FeedbackCrossMark != null) _refs.FeedbackCrossMark.SetActive(showCross);
+
+            // Badge colour is the THIRD cue spec 8.8 wants alongside the mark and the sentence -
             // only lit while an outcome is actually on screen, not during the null,null clears
             // that open/close every trial.
             if (_refs.FeedbackIconBadge != null)
