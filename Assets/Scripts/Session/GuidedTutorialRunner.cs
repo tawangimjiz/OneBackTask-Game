@@ -24,6 +24,7 @@ namespace OneBack.Session
         private readonly PressOnsetTarget _noPress;
         private readonly CanvasGroup _responsePanel;
         private readonly Func<int, int> _nextInt;
+        private readonly Action<TrialOutcome?> _showFeedbackMark;
 
         public float TimeScale { get; set; } = 1f;
 
@@ -68,8 +69,9 @@ namespace OneBack.Session
 
         public GuidedTutorialRunner(DialogueController dialogue, CardView cardView, int deckSize,
             PressOnsetTarget yesPress, PressOnsetTarget noPress, CanvasGroup responsePanel,
-            Func<int, int> nextInt)
+            Func<int, int> nextInt, Action<TrialOutcome?> showFeedbackMark = null)
         {
+            _showFeedbackMark = showFeedbackMark;
             _dialogue = dialogue ?? throw new ArgumentNullException(nameof(dialogue));
             _cardView = cardView ?? throw new ArgumentNullException(nameof(cardView));
             if (deckSize < 2) throw new ArgumentOutOfRangeException(nameof(deckSize), deckSize,
@@ -85,6 +87,7 @@ namespace OneBack.Session
         {
             SkippedToScored = false; // reset in case Run() is ever invoked more than once
             _skipRequested = false;
+            _showFeedbackMark?.Invoke(null); // no stale badge before the first answer
 
             yield return _dialogue.ShowAnimatedAndWaitForAdvance(
                 MascotDialogueStrings.TutorialGreeting, GreetingEntranceAnimationMs, TimeScale);
@@ -148,13 +151,18 @@ namespace OneBack.Session
                 CloseResponsePanel();
 
                 bool correct = (answer == Answer.Yes) == isMatch;
+                _showFeedbackMark?.Invoke(isMatch
+                    ? (correct ? TrialOutcome.Hit : TrialOutcome.Miss)
+                    : (correct ? TrialOutcome.CorrectRejection : TrialOutcome.FalseAlarm));
                 if (correct)
                 {
                     yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialCorrect, TimeScale);
+                    _showFeedbackMark?.Invoke(null);
                     break;
                 }
 
                 yield return _dialogue.ShowAndWaitForAdvance(MascotDialogueStrings.TutorialWrong, TimeScale);
+                _showFeedbackMark?.Invoke(null);
                 if (CheckSkipAndFinish()) yield break;
             }
 

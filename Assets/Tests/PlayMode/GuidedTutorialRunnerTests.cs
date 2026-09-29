@@ -284,6 +284,121 @@ namespace OneBack.Tests
             }
         }
 
+        // Walks greeting -> self-intro -> have-played-before ("no") -> lead-in, leaving Run() on the
+        // first demo card's beat.
+        private IEnumerator IntoTheWalkthrough()
+        {
+            yield return TapAndSettle(); // greeting
+            yield return TapAndSettle(); // self-intro
+            yield return TapAndSettle(); // TutorialHavePlayedBefore
+            yield return new WaitForSecondsRealtime(0.05f);
+            _noPress.RaisePressedForTests();
+            yield return null;
+            yield return TapAndSettle(); // lead-in
+        }
+
+        // One demo pair: first card, gap, second card, question, then the given answer, waiting
+        // until the runner has emitted its post-answer mark.
+        private IEnumerator OneDemoPairThenAnswer(PressOnsetTarget press, List<TrialOutcome?> marks)
+        {
+            yield return TapAndSettle(); // first card
+            yield return new WaitForSecondsRealtime(0.05f);
+            yield return TapAndSettle(); // second card
+            yield return TapAndSettle(); // TutorialQuestion
+            yield return new WaitForSecondsRealtime(0.05f);
+            int before = marks.Count;
+            press.RaisePressedForTests();
+            for (int i = 0; i < 60 && marks.Count == before; i++) yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator FeedbackMark_NullFirst_ThenHitWhileCorrectLineShows_ThenNull()
+        {
+            var draws = new Queue<int>(new[] { 3, 0 }); // match pair -> Yes is correct
+            var marks = new List<TrialOutcome?>();
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n, marks.Add);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null }, marks,
+                "Run() must clear the badge before anything else, so no empty circle shows.");
+
+            yield return IntoTheWalkthrough();
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null }, marks, "no mark before an answer");
+
+            yield return OneDemoPairThenAnswer(_yesPress, marks);
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null, TrialOutcome.Hit }, marks,
+                "a correct Yes on a match pair must show Hit while TutorialCorrect is still up");
+
+            yield return TapAndSettle(); // TutorialCorrect
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null, TrialOutcome.Hit, null }, marks,
+                "the mark must clear once TutorialCorrect is dismissed");
+
+            yield return TapAndSettle(); // TutorialReady
+            yield return null;
+            Assert.IsTrue(completed);
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator FeedbackMark_WrongAnswersEmitMissOrFalseAlarmThenNullAndRetry()
+        {
+            // Attempt 1: reference=3, coin=0 (match), answered No -> Miss.
+            // Attempt 2: reference=5 (!=3), coin=1 (mismatch), probe=7, answered Yes -> FalseAlarm.
+            // Attempt 3: reference=9, coin=1 (mismatch), probe=2, answered No -> CorrectRejection.
+            var draws = new Queue<int>(new[] { 3, 0, 5, 1, 7, 9, 1, 2 });
+            var marks = new List<TrialOutcome?>();
+            var runner = new GuidedTutorialRunner(_dialogue, _cardView, deckSize: 22,
+                _yesPress, _noPress, _responsePanel, n => draws.Dequeue() % n, marks.Add);
+            runner.TimeScale = 0.001f;
+
+            bool completed = false;
+            _host.StartCoroutine(RunThenFlag());
+            yield return null;
+            yield return IntoTheWalkthrough();
+
+            yield return OneDemoPairThenAnswer(_noPress, marks);
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null, TrialOutcome.Miss }, marks);
+            yield return TapAndSettle(); // TutorialWrong
+            CollectionAssert.AreEqual(new TrialOutcome?[] { null, TrialOutcome.Miss, null }, marks);
+            Assert.IsFalse(completed, "a wrong answer must loop back for a fresh pair");
+
+            yield return OneDemoPairThenAnswer(_yesPress, marks);
+            Assert.AreEqual(TrialOutcome.FalseAlarm, marks[marks.Count - 1]);
+            yield return TapAndSettle(); // TutorialWrong
+            Assert.IsNull(marks[marks.Count - 1]);
+            Assert.IsFalse(completed);
+
+            yield return OneDemoPairThenAnswer(_noPress, marks);
+            Assert.AreEqual(TrialOutcome.CorrectRejection, marks[marks.Count - 1]);
+            yield return TapAndSettle(); // TutorialCorrect
+            yield return TapAndSettle(); // TutorialReady
+            yield return null;
+
+            CollectionAssert.AreEqual(new TrialOutcome?[]
+            {
+                null, TrialOutcome.Miss, null, TrialOutcome.FalseAlarm, null,
+                TrialOutcome.CorrectRejection, null
+            }, marks);
+            Assert.IsTrue(completed);
+            Assert.AreEqual(0, draws.Count);
+
+            IEnumerator RunThenFlag()
+            {
+                yield return runner.Run();
+                completed = true;
+            }
+        }
+
         /// <summary>
         /// RequestSkip() is checked cooperatively after each beat (CheckSkipAndFinish), never
         /// mid-wait - so calling it mid-walkthrough must NOT complete Run() until the beat

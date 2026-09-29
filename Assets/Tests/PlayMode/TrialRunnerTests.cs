@@ -521,6 +521,103 @@ namespace OneBack.Tests
         }
 
         /// <summary>
+        /// Medium (2) and Hard (3) are n=1 ReshowReference trials with a 5000 ms response window,
+        /// not the legacy tiers' 10000 ms. Scale 0.1: window 500 ms real, legacy would be 1000 ms.
+        /// Still awaiting at 0.9 * window; timed out as an Omission well before the legacy window.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MediumTimesOutIntoAnOmissionAfterItsFiveSecondWindow() => TimesOutAfterFiveSeconds(2);
+
+        [UnityTest]
+        public IEnumerator HardTimesOutIntoAnOmissionAfterItsFiveSecondWindow() => TimesOutAfterFiveSeconds(3);
+
+        private IEnumerator TimesOutAfterFiveSeconds(int tier)
+        {
+            BindTier(tier);
+            const float scale = 0.1f;
+            _runner.TimeScaleForTests = scale;
+            Assert.AreEqual(5000, TierConfig.ForTier(tier).ResponseTimeoutMs);
+
+            TrialResult result = null;
+            _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            float promptOpenedAt = Time.realtimeSinceStartup;
+
+            yield return new WaitForSecondsRealtime(0.9f * 5000f / 1000f * scale);
+            Assert.IsTrue(_runner.IsAwaitingResponse,
+                $"Tier {tier} stopped awaiting before 90% of its 5000 ms window.");
+            Assert.IsNull(result);
+
+            while (_runner.IsAwaitingResponse) yield return null;
+            float promptMs = (Time.realtimeSinceStartup - promptOpenedAt) * 1000f / scale;
+            while (result == null) yield return null;
+
+            Assert.AreEqual(TrialOutcome.Omission, result.Outcome);
+            Assert.AreEqual(Answer.None, result.Answer);
+            Assert.AreEqual(-1, result.ResponseTimeMs);
+            Assert.Less(promptMs, 7500f,
+                $"Tier {tier} prompt lasted ~{promptMs:F0} scaled ms - it is waiting on the legacy " +
+                "10000 ms window rather than its own 5000 ms one.");
+        }
+
+        [UnityTest]
+        public IEnumerator Medium_ShowsReferenceThenBlankThenProbeThenPrompt()
+        {
+            BindTier(2);
+            _runner.TimeScaleForTests = 0.05f;
+
+            var observed = new List<string>();
+            _runner.OnPhaseChangedForTests = phase => observed.Add(phase);
+
+            TrialResult result = null;
+            _runner.StartCoroutine(_runner.Run(Plan(false), r => result = r));
+
+            while (!_runner.IsAwaitingResponse) yield return null;
+            _runner.SubmitAnswer(Answer.No);
+            while (result == null) yield return null;
+
+            CollectionAssert.AreEqual(
+                new[] { "reference", "blank", "probe", "prompt", "feedback" }, observed);
+        }
+
+        /// <summary>
+        /// ScreenRefs.SetFeedbackMark directly: tick/cross for scored outcomes, a text glyph on a
+        /// neutral badge for non-scored ones, and null hides the badge and every mark - the
+        /// Guided Tutorial relies on null to keep the empty badge circle off-screen.
+        /// </summary>
+        [Test]
+        public void SetFeedbackMarkShowsTheRightMarkAndNullHidesEverything()
+        {
+            _refs.SetFeedbackMark(TrialOutcome.Hit);
+            Assert.IsTrue(_refs.FeedbackIconBadge.enabled);
+            Assert.AreEqual(FeedbackPalette.Correct, _refs.FeedbackIconBadge.color);
+            Assert.IsTrue(_refs.FeedbackCheckMark.activeSelf);
+            Assert.IsFalse(_refs.FeedbackCrossMark.activeSelf);
+            Assert.AreEqual(string.Empty, _refs.FeedbackIcon.text);
+
+            _refs.SetFeedbackMark(TrialOutcome.FalseAlarm);
+            Assert.IsTrue(_refs.FeedbackIconBadge.enabled);
+            Assert.AreEqual(FeedbackPalette.Wrong, _refs.FeedbackIconBadge.color);
+            Assert.IsFalse(_refs.FeedbackCheckMark.activeSelf);
+            Assert.IsTrue(_refs.FeedbackCrossMark.activeSelf);
+            Assert.AreEqual(string.Empty, _refs.FeedbackIcon.text);
+
+            _refs.SetFeedbackMark(TrialOutcome.Omission);
+            Assert.IsTrue(_refs.FeedbackIconBadge.enabled);
+            Assert.AreEqual(FeedbackPalette.Neutral, _refs.FeedbackIconBadge.color);
+            Assert.IsFalse(_refs.FeedbackCheckMark.activeSelf);
+            Assert.IsFalse(_refs.FeedbackCrossMark.activeSelf);
+            Assert.AreEqual(Strings.IconFor(TrialOutcome.Omission), _refs.FeedbackIcon.text);
+
+            _refs.SetFeedbackMark(null);
+            Assert.IsFalse(_refs.FeedbackIconBadge.enabled, "null must hide the empty badge circle.");
+            Assert.IsFalse(_refs.FeedbackCheckMark.activeSelf);
+            Assert.IsFalse(_refs.FeedbackCrossMark.activeSelf);
+            Assert.AreEqual(string.Empty, _refs.FeedbackIcon.text);
+        }
+
+        /// <summary>
         /// unlimitedResponseTime is for practice trials, which get no response deadline so the
         /// patient can learn the mechanics without feeling rushed - see SessionController.RunBlock,
         /// which passes practice's own flag through as this parameter. Same scenario as

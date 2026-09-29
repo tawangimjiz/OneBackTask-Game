@@ -301,7 +301,7 @@ namespace OneBack.Session
                 // 1, interactable, blocksRaycasts - so closing it is the first thing that happens,
                 // before any card is on screen.
                 ClosePrompt();
-                SetFeedback(null, null);
+                SetFeedback(null);
 
                 if (_cfg.Presentation == PresentationMode.ReshowReference)
                 {
@@ -385,7 +385,7 @@ namespace OneBack.Session
                     PrePromptTapCount = _prePromptTaps
                 };
 
-                SetFeedback(Strings.FeedbackFor(result.Outcome), Strings.IconFor(result.Outcome),
+                SetFeedback(Strings.FeedbackFor(result.Outcome),
                             result.Outcome);
                 Sfx.PlayForOutcome(result.Outcome);
                 EnterPhase(PhaseFeedback);
@@ -393,7 +393,7 @@ namespace OneBack.Session
 
                 // Spec 6.1's trailing blank: the back is what fills the inter-trial gap, so the next
                 // trial's first card arrives from a blank screen exactly like every other card does.
-                SetFeedback(null, null);
+                SetFeedback(null);
                 _cardView.ShowBack();
                 yield return Wait(_cfg.InterTrialMs);
 
@@ -609,33 +609,11 @@ namespace OneBack.Session
             }
         }
 
-        private void SetFeedback(string text, string icon, TrialOutcome? outcome = null)
+        private void SetFeedback(string text, TrialOutcome? outcome = null)
         {
             if (_refs == null) return;
             if (_refs.FeedbackText != null) _refs.FeedbackText.text = text ?? string.Empty;
-
-            // Correct/Wrong get the real tick/cross marks; the three outcomes FeedbackPalette
-            // treats as neutral (Omission/Anticipation/Invalidated) keep FeedbackIcon's text
-            // glyph (…, !, -) instead - see Strings.FeedbackFor's own comment on why none of
-            // those three may read as a wrong answer.
-            FeedbackKind kind = outcome.HasValue ? FeedbackPalette.KindFor(outcome.Value) : FeedbackKind.Neutral;
-            bool showCheck = outcome.HasValue && kind == FeedbackKind.Correct;
-            bool showCross = outcome.HasValue && kind == FeedbackKind.Wrong;
-            bool showGlyph = outcome.HasValue && kind == FeedbackKind.Neutral;
-
-            if (_refs.FeedbackIcon != null)
-                _refs.FeedbackIcon.text = showGlyph ? (icon ?? string.Empty) : string.Empty;
-            if (_refs.FeedbackCheckMark != null) _refs.FeedbackCheckMark.SetActive(showCheck);
-            if (_refs.FeedbackCrossMark != null) _refs.FeedbackCrossMark.SetActive(showCross);
-
-            // Badge colour is the THIRD cue spec 8.8 wants alongside the mark and the sentence -
-            // only lit while an outcome is actually on screen, not during the null,null clears
-            // that open/close every trial.
-            if (_refs.FeedbackIconBadge != null)
-            {
-                _refs.FeedbackIconBadge.enabled = outcome.HasValue;
-                if (outcome.HasValue) _refs.FeedbackIconBadge.color = FeedbackPalette.For(outcome.Value);
-            }
+            _refs.SetFeedbackMark(outcome);
         }
     }
 }

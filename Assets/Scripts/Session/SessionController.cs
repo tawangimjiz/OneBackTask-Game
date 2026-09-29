@@ -621,7 +621,7 @@ namespace OneBack.Session
                 _refs.Portraits);
 
             _tutorial = new GuidedTutorialRunner(_dialogue, CardView, _context.Config.DeckSize,
-                _refs.YesPress, _refs.NoPress, _refs.ResponsePanel, _rng.Next)
+                _refs.YesPress, _refs.NoPress, _refs.ResponsePanel, _rng.Next, _refs.SetFeedbackMark)
             {
                 TimeScale = _timeScale,
             };

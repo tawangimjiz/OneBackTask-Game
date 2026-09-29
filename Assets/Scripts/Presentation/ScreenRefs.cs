@@ -190,6 +190,29 @@ namespace OneBack.Presentation
         /// actual rendered Score digits (not just Score's fixed-width band).</summary>
         private const float FeedbackIconGutter = 14f;
 
+        /// <summary>
+        /// Shows (or, with null, hides) the badge + mark for an outcome. Correct/Wrong get the real
+        /// tick/cross; the neutral outcomes keep FeedbackIcon's text glyph (…, !, -) - see
+        /// Strings.FeedbackFor's comment on why none of those may read as a wrong answer. Shared by
+        /// TrialRunner (scored + practice trials) and GuidedTutorialRunner.
+        /// </summary>
+        public void SetFeedbackMark(OneBack.Core.TrialOutcome? outcome)
+        {
+            FeedbackKind kind = outcome.HasValue ? FeedbackPalette.KindFor(outcome.Value) : FeedbackKind.Neutral;
+            bool showGlyph = outcome.HasValue && kind == FeedbackKind.Neutral;
+
+            if (FeedbackIcon != null)
+                FeedbackIcon.text = showGlyph ? Strings.IconFor(outcome.Value) : string.Empty;
+            if (FeedbackCheckMark != null) FeedbackCheckMark.SetActive(outcome.HasValue && kind == FeedbackKind.Correct);
+            if (FeedbackCrossMark != null) FeedbackCrossMark.SetActive(outcome.HasValue && kind == FeedbackKind.Wrong);
+
+            if (FeedbackIconBadge != null)
+            {
+                FeedbackIconBadge.enabled = outcome.HasValue;
+                if (outcome.HasValue) FeedbackIconBadge.color = FeedbackPalette.For(outcome.Value);
+            }
+        }
+
         public void PositionFeedbackIcon(bool nearSkip)
         {
             if (FeedbackIconBadge == null) return;
