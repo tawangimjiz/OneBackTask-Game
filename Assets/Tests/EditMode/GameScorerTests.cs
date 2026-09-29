@@ -7,7 +7,7 @@ namespace OneBack.Core.Tests
         private TierConfig _cfg;
 
         [SetUp]
-        public void SetUp() => _cfg = TierConfig.ForTier(2);
+        public void SetUp() => _cfg = TierConfig.ForTier(4);
 
         private static TrialPlan Target() => new TrialPlan(1, false, true, false, 5, 5);
         private static TrialPlan NonTarget() => new TrialPlan(1, false, false, false, 5, 9);

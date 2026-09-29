@@ -4,56 +4,48 @@ namespace OneBack.Core.Tests
 {
     public class TierConfigTests
     {
-        [Test]
-        public void Tier1_IsOneBack_WithReshownReference()
+        // tier, n, presentation, lures, reference, blank, probe, response, feedback, inter-trial
+        [TestCase(1, 1, PresentationMode.ReshowReference, 0, 7500, 2000, 7500, 5000, 1200, 500)]
+        [TestCase(2, 1, PresentationMode.ReshowReference, 0, 5500, 2000, 5500, 5000, 1200, 500)]
+        [TestCase(3, 1, PresentationMode.ReshowReference, 0, 3500, 2000, 3500, 5000, 1200, 500)]
+        [TestCase(4, 1, PresentationMode.SingleCard, 0, 0, 0, 5500, 10000, 2000, 2000)]
+        [TestCase(5, 2, PresentationMode.SingleCard, 2, 0, 0, 5500, 10000, 2000, 2000)]
+        public void TierTable(int tier, int n, PresentationMode presentation, int lures,
+            int referenceMs, int blankMs, int probeMs, int responseMs, int feedbackMs, int interTrialMs)
         {
-            var cfg = TierConfig.ForTier(1);
-            Assert.AreEqual(1, cfg.NBack);
-            Assert.AreEqual(PresentationMode.ReshowReference, cfg.Presentation);
-            Assert.AreEqual(0, cfg.LureCount);
-            Assert.AreEqual(5500, cfg.ReferenceMs);
-            Assert.AreEqual(2000, cfg.BlankMs);
+            var cfg = TierConfig.ForTier(tier);
+            Assert.AreEqual(tier, cfg.Tier);
+            Assert.AreEqual(n, cfg.NBack);
+            Assert.AreEqual(presentation, cfg.Presentation);
+            Assert.AreEqual(lures, cfg.LureCount);
+            Assert.AreEqual(referenceMs, cfg.ReferenceMs);
+            Assert.AreEqual(blankMs, cfg.BlankMs);
+            Assert.AreEqual(probeMs, cfg.ProbeMs);
+            Assert.AreEqual(responseMs, cfg.ResponseTimeoutMs);
+            Assert.AreEqual(feedbackMs, cfg.FeedbackMs);
+            Assert.AreEqual(interTrialMs, cfg.InterTrialMs);
         }
 
         [Test]
-        public void Tier2_IsOneBack_SingleCard_NoReferenceDisplay()
+        public void Hard_IsOneBack_And_LegacyThreeBackTask_IsTwoBack()
         {
-            var cfg = TierConfig.ForTier(2);
-            Assert.AreEqual(1, cfg.NBack);
-            Assert.AreEqual(PresentationMode.SingleCard, cfg.Presentation);
-            Assert.AreEqual(0, cfg.LureCount);
-            Assert.AreEqual(0, cfg.ReferenceMs);
-            Assert.AreEqual(0, cfg.BlankMs);
+            Assert.AreEqual(1, TierConfig.ForTier(3).NBack);
+            Assert.AreEqual(2, TierConfig.ForTier(5).NBack);
         }
 
         [Test]
-        public void Tier3_IsTwoBack_WithTwoLures()
+        public void AllTiers_ShareTrialCounts()
         {
-            var cfg = TierConfig.ForTier(3);
-            Assert.AreEqual(2, cfg.NBack);
-            Assert.AreEqual(PresentationMode.SingleCard, cfg.Presentation);
-            Assert.AreEqual(2, cfg.LureCount);
-            Assert.AreEqual(0, cfg.ReferenceMs);
-            Assert.AreEqual(0, cfg.BlankMs);
-        }
-
-        [Test]
-        public void AllTiers_ShareTrialCountsAndTimings()
-        {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 Assert.AreEqual(20, cfg.ScoredTrials, $"tier {tier} scored trials");
                 Assert.AreEqual(6, cfg.TargetCount, $"tier {tier} targets");
                 Assert.AreEqual(4, cfg.PracticeTrials, $"tier {tier} practice trials");
                 Assert.AreEqual(2, cfg.PracticeTargetCount, $"tier {tier} practice targets");
-                Assert.AreEqual(5500, cfg.ProbeMs, $"tier {tier} probe");
-                Assert.AreEqual(10000, cfg.ResponseTimeoutMs, $"tier {tier} timeout");
                 Assert.AreEqual(150, cfg.AnticipationMs, $"tier {tier} anticipation");
                 Assert.AreEqual(1000, cfg.FastAnswerMs, $"tier {tier} fast bonus");
                 Assert.AreEqual(22, cfg.DeckSize, $"tier {tier} deck");
-                Assert.AreEqual(2000, cfg.FeedbackMs, $"tier {tier} feedback");
-                Assert.AreEqual(2000, cfg.InterTrialMs, $"tier {tier} inter-trial");
                 Assert.AreEqual(5, cfg.MaxTargetGap, $"tier {tier} max target gap");
             }
         }
@@ -72,7 +64,7 @@ namespace OneBack.Core.Tests
             // The invariant that matters: a tier is "known" exactly when ForTier does NOT
             // substitute tier 1 for it. Restating either method's own logic here would not
             // catch the two desyncing.
-            for (int tier = -5; tier <= 10; tier++)
+            for (int tier = -1; tier <= 7; tier++)
             {
                 bool known = TierConfig.IsKnownTier(tier);
                 bool notDefaulted = TierConfig.ForTier(tier).Tier == tier;

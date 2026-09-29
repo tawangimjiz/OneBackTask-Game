@@ -256,7 +256,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void TheShippedDefaultIsSmallerThanTheShortestResponseWindowAnyTierUses()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var config = TierConfig.ForTier(tier);
 

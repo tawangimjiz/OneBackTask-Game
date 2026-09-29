@@ -13,7 +13,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void ScoredBlock_HasExactlySixTargets_ForEveryTierAndSeed()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -28,7 +28,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void ScoredBlock_HasTwentyTrials()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -42,7 +42,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void NoTwoAdjacentTargets()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -58,7 +58,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void FirstScoredTrialIsNeverATarget()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -70,7 +70,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void NoNonTargetRunLongerThanFive()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -90,7 +90,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void TargetFlagAlwaysMatchesCardEquality()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -101,9 +101,9 @@ namespace OneBack.Core.Tests
         }
 
         [Test]
-        public void Tier3_HasExactlyTwoLures_AndNoAccidentalOnes()
+        public void Tier5_HasExactlyTwoLures_AndNoAccidentalOnes()
         {
-            var cfg = TierConfig.ForTier(3);
+            var cfg = TierConfig.ForTier(5);
             foreach (var seed in Seeds())
             {
                 var s = SequenceGenerator.Generate(cfg, seed, false);
@@ -123,12 +123,12 @@ namespace OneBack.Core.Tests
         }
 
         [Test]
-        public void Tiers1And2_HaveNoLuresAtAll()
+        public void Tiers1To4_HaveNoLuresAtAll()
         {
             // Cross-checked against the stream directly, not just the IsLure flag: a generator
             // that produced genuine accidental repeats without ever flagging them as lures would
             // pass a flag-only assertion. This must catch that.
-            foreach (var tier in new[] { 1, 2 })
+            foreach (var tier in new[] { 1, 2, 3, 4 })
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -150,7 +150,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void SameSeedProducesIdenticalSchedule()
         {
-            var cfg = TierConfig.ForTier(3);
+            var cfg = TierConfig.ForTier(5);
             var a = SequenceGenerator.Generate(cfg, 12345, false);
             var b = SequenceGenerator.Generate(cfg, 12345, false);
 
@@ -167,7 +167,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void DifferentSeedsProduceDifferentSchedules()
         {
-            var cfg = TierConfig.ForTier(2);
+            var cfg = TierConfig.ForTier(4);
             foreach (var seed in Seeds())
             {
                 var a = SequenceGenerator.Generate(cfg, seed, false);
@@ -179,7 +179,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void EveryCardIndexIsWithinTheDeck()
         {
-            var cfg = TierConfig.ForTier(3);
+            var cfg = TierConfig.ForTier(5);
             foreach (var seed in Seeds())
             foreach (var card in SequenceGenerator.Generate(cfg, seed, false).Stream)
             {
@@ -191,7 +191,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void PracticeBlock_HasFourTrialsAndTwoTargetsAtPositionsTwoAndFour()
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -212,10 +212,10 @@ namespace OneBack.Core.Tests
         [Test]
         public void PracticeBlock_NeverContainsLures()
         {
-            // Cross-checked against the stream for every tier, including tier 3 where lures are
+            // Cross-checked against the stream for every tier, including tier 5 where lures are
             // otherwise scheduled - a flag-only assertion would pass even if the practice path
             // accidentally produced a genuine repeat without flagging it.
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 1; tier <= 5; tier++)
             {
                 var cfg = TierConfig.ForTier(tier);
                 foreach (var seed in Seeds())
@@ -237,7 +237,7 @@ namespace OneBack.Core.Tests
         [Test]
         public void SequenceNumbersAreOneBasedAndContiguous()
         {
-            var s = SequenceGenerator.Generate(TierConfig.ForTier(2), 7, false);
+            var s = SequenceGenerator.Generate(TierConfig.ForTier(4), 7, false);
             for (int i = 0; i < s.Trials.Count; i++)
                 Assert.AreEqual(i + 1, s.Trials[i].SequenceNo);
         }
@@ -265,9 +265,9 @@ namespace OneBack.Core.Tests
         }
 
         [Test]
-        public void GoldenStream_Tier3_Seed1()
+        public void GoldenStream_Tier5_Seed1()
         {
-            var s = SequenceGenerator.Generate(TierConfig.ForTier(3), 1, false);
+            var s = SequenceGenerator.Generate(TierConfig.ForTier(5), 1, false);
             var expected = new[] { 5, 14, 16, 14, 9, 13, 9, 3, 6, 3, 5, 5, 13, 5, 18, 5, 6, 6, 18, 15, 21, 15 };
             CollectionAssert.AreEqual(expected, s.Stream);
         }

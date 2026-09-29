@@ -3,8 +3,8 @@ using System;
 namespace OneBack.Core
 {
     /// <summary>
-    /// Per-tier constants. All three tiers are the same algorithm with different
-    /// n and presentation — see spec section 2.
+    /// Per-tier constants. Tiers 1-3 (Easy/Medium/Hard) are n=1 ReshowReference trials that
+    /// differ only in exposure/timing. Tiers 4-5 are the legacy SingleCard configs — see spec section 2.
     /// </summary>
     public sealed class TierConfig
     {
@@ -35,10 +35,10 @@ namespace OneBack.Core
         /// <summary>Longest permitted run of consecutive non-targets.</summary>
         public int MaxTargetGap => 5;
 
-        public int ProbeMs => 5500;
-        public int ResponseTimeoutMs => 10000;
-        public int FeedbackMs => 2000;
-        public int InterTrialMs => 2000;
+        public int ProbeMs { get; private set; }
+        public int ResponseTimeoutMs { get; private set; }
+        public int FeedbackMs { get; private set; }
+        public int InterTrialMs { get; private set; }
 
         /// <summary>Below this reaction time the response is a guess, not a decision.</summary>
         public int AnticipationMs => 150;
@@ -51,7 +51,33 @@ namespace OneBack.Core
 
         public int NonTargetCount => ScoredTrials - TargetCount;
 
+        /// <summary>
+        /// Legacy tier id 4, named "2-back task"; kept for future use, not on the Home menu.
+        /// NOTE naming mismatch: this tier is actually n=1 (SingleCard). The name is a label only.
+        /// </summary>
+        public const int TwoBackTaskTier = 4;
+
+        /// <summary>
+        /// Legacy tier id 5, named "3-back task"; kept for future use, not on the Home menu.
+        /// NOTE naming mismatch: this tier is actually n=2 with 2 lures. The name is a label only.
+        /// </summary>
+        public const int ThreeBackTaskTier = 5;
+
         private TierConfig() { }
+
+        private static TierConfig Reshow(int tier, int exposureMs) => new TierConfig
+        {
+            Tier = tier,
+            NBack = 1,
+            Presentation = PresentationMode.ReshowReference,
+            LureCount = 0,
+            ReferenceMs = exposureMs,
+            BlankMs = 2000,
+            ProbeMs = exposureMs,
+            ResponseTimeoutMs = 5000,
+            FeedbackMs = 1200,
+            InterTrialMs = 500
+        };
 
         /// <summary>
         /// Returns the config for a tier. Unknown tiers fall back to tier 1 rather than
@@ -63,39 +89,43 @@ namespace OneBack.Core
             switch (tier)
             {
                 case 2:
+                    return Reshow(2, 5500);
+                case 3:
+                    return Reshow(3, 3500);
+                case TwoBackTaskTier:
                     return new TierConfig
                     {
-                        Tier = 2,
+                        Tier = 4,
                         NBack = 1,
                         Presentation = PresentationMode.SingleCard,
                         LureCount = 0,
                         ReferenceMs = 0,
-                        BlankMs = 0
+                        BlankMs = 0,
+                        ProbeMs = 5500,
+                        ResponseTimeoutMs = 10000,
+                        FeedbackMs = 2000,
+                        InterTrialMs = 2000
                     };
-                case 3:
+                case ThreeBackTaskTier:
                     return new TierConfig
                     {
-                        Tier = 3,
+                        Tier = 5,
                         NBack = 2,
                         Presentation = PresentationMode.SingleCard,
                         LureCount = 2,
                         ReferenceMs = 0,
-                        BlankMs = 0
+                        BlankMs = 0,
+                        ProbeMs = 5500,
+                        ResponseTimeoutMs = 10000,
+                        FeedbackMs = 2000,
+                        InterTrialMs = 2000
                     };
                 default:
-                    return new TierConfig
-                    {
-                        Tier = 1,
-                        NBack = 1,
-                        Presentation = PresentationMode.ReshowReference,
-                        LureCount = 0,
-                        ReferenceMs = 5500,
-                        BlankMs = 2000
-                    };
+                    return Reshow(1, 7500);
             }
         }
 
         /// <summary>True when the requested tier was not recognised and tier 1 was substituted.</summary>
-        public static bool IsKnownTier(int tier) => tier >= 1 && tier <= 3;
+        public static bool IsKnownTier(int tier) => tier >= 1 && tier <= 5;
     }
 }

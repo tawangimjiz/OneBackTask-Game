@@ -25,6 +25,14 @@ namespace OneBack.Core.Tests
         }
 
         [Test]
+        public void LegacyTierFiveIsAKnownTier()
+        {
+            var ctx = SessionContext.FromQueryString("?patient_id=abc&tier=5");
+            Assert.AreEqual(5, ctx.Config.Tier);
+            Assert.IsFalse(ctx.TierDefaulted);
+        }
+
+        [Test]
         public void MissingPatientIdIsInvalid()
         {
             var ctx = SessionContext.FromQueryString("?tier=2");

@@ -12,7 +12,7 @@ namespace OneBack.Core.Tests
         private TierConfig _cfg;
 
         [SetUp]
-        public void SetUp() => _cfg = TierConfig.ForTier(3);
+        public void SetUp() => _cfg = TierConfig.ForTier(5);
 
         private TrialResult Trial(bool isPractice, bool isTarget, bool isLure, Answer answer, int rt)
         {
@@ -27,7 +27,7 @@ namespace OneBack.Core.Tests
         {
             SessionId = "11111111-2222-3333-4444-555555555555",
             PatientId = "b2d4f6a8",
-            Tier = 3,
+            Tier = 5,
             TierDefaulted = false,
             Config = _cfg,
             Seed = 483920175,
@@ -49,7 +49,7 @@ namespace OneBack.Core.Tests
             }));
 
             Assert.AreEqual("ONE_BACK_TASK", p.GameCode);
-            Assert.AreEqual(3, p.DifficultyTier);
+            Assert.AreEqual(5, p.DifficultyTier);
             Assert.AreEqual(2, p.NBack);
             Assert.AreEqual("single_card", p.Presentation);
             Assert.AreEqual(483920175, p.SequenceSeed);

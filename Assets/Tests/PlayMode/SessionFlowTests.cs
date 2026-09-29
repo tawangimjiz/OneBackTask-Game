@@ -34,7 +34,7 @@ namespace OneBack.Tests
         /// <summary>20x faster. Same value TrialRunnerTests uses for its outcome assertions.</summary>
         private const float Scale = 0.05f;
 
-        private const string ValidQuery = "?patient_id=test-patient&tier=2";
+        private const string ValidQuery = "?patient_id=test-patient&tier=4";
 
         private SessionController _controller;
         private ScreenRefs _refs;
@@ -419,7 +419,7 @@ namespace OneBack.Tests
         }
 
         /// <summary>
-        /// What one blur costs, at the tier these tests run (2, so n = 1).
+        /// What one blur costs, at the tier these tests run (4, so n = 1).
         ///
         /// 1 + n, not 1. In SingleCard mode the only card a patient sees during trial t is the
         /// PROBE, stream[t+n] - which is the REFERENCE of trial t+n. So voiding trial t for a blur
@@ -556,15 +556,15 @@ namespace OneBack.Tests
         // --------------------------------------------------- task 17 / spec 6.2a: priming display
 
         /// <summary>
-        /// R66: SingleCard presentation (tier 2/3) shows each stream card exactly once, so before
+        /// R66: SingleCard presentation (tier 4/5) shows each stream card exactly once, so before
         /// this fix trial 1 asked the patient to judge against stream[0..n-1] - cards no trial
-        /// ever put on screen. Tier 3 is used here (n=2) so a single card is not mistakeable for
+        /// ever put on screen. Tier 5 is used here (n=2) so a single card is not mistakeable for
         /// coincidence.
         /// </summary>
         [UnityTest]
         public IEnumerator APrimingBeatShowsStreamZeroThroughNMinusOneBeforeTheFirstTrial()
         {
-            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=5";
             _controller.BeginSession();
 
             yield return WaitUntil(
@@ -575,7 +575,7 @@ namespace OneBack.Tests
             yield return WaitUntil(() => _controller.LastScheduleForTests != null,
                 "the practice block's schedule to be built");
             var schedule = _controller.LastScheduleForTests;
-            Assert.AreEqual(2, schedule.NBack, "tier 3 must supply two priming cards for this test");
+            Assert.AreEqual(2, schedule.NBack, "tier 5 must supply two priming cards for this test");
 
             yield return WaitUntil(() => _controller.Runner != null && _controller.Runner.IsTrialInFlight,
                 "the first trial to start");
@@ -591,14 +591,14 @@ namespace OneBack.Tests
 
         /// <summary>
         /// The priming cards are shown, not scored: no TrialResult is produced for them and the
-        /// block's trial count is unaffected. Run at tier 3, where a defect that counted priming
+        /// block's trial count is unaffected. Run at tier 5, where a defect that counted priming
         /// as trials would inflate 20 scored trials to 22. No practice trials at all here - the
         /// main path never runs the Guided Tutorial/Practice block.
         /// </summary>
         [UnityTest]
         public IEnumerator PrimingCardsNeverBecomeTrialResults()
         {
-            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=5";
             _controller.BeginSession();
             yield return PlayThrough(Answer.No);
 
@@ -644,7 +644,7 @@ namespace OneBack.Tests
                 "a card other than trial 1's own reference was shown first in a ReshowReference " +
                 "block - a priming beat leaked into a tier that needs none");
             Assert.AreEqual(0, _controller.PrimingCardsShownForTests.Count,
-                "a ReshowReference (tier 1) block logged priming beats; RunBlock's presentation " +
+                "a ReshowReference (reshow tier) block logged priming beats; RunBlock's presentation " +
                 "guard should have kept RunPriming from ever being called");
         }
 
@@ -662,7 +662,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ABlurDuringPrimingRestartsFromStreamZeroInsteadOfPausing()
         {
-            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=3";
+            _controller.QueryOverrideForTests = "?patient_id=test-patient&tier=5";
             _controller.BeginSession();
 
             yield return WaitUntil(
@@ -673,7 +673,7 @@ namespace OneBack.Tests
             yield return WaitUntil(() => _controller.LastScheduleForTests != null,
                 "the practice block's schedule to be built");
             var schedule = _controller.LastScheduleForTests;
-            Assert.AreEqual(2, schedule.NBack, "tier 3 must supply two priming cards for this test");
+            Assert.AreEqual(2, schedule.NBack, "tier 5 must supply two priming cards for this test");
 
             // Blur while the FIRST priming card is showing.
             yield return WaitUntil(() => _controller.PrimingCardsShownForTests.Count >= 1,

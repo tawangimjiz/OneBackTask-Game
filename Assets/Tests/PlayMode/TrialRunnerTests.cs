@@ -142,7 +142,7 @@ namespace OneBack.Tests
         /// per spec 6.6, because a sub-150 ms tap is a guess. That is behaviour to keep, not to
         /// assert around. 50 ms of REAL time clears the threshold at every scale used in this file
         /// (RT is real time divided by the scale, so 50 ms reports as 250-1000 ms here) while
-        /// staying well inside the scaled 10000 ms response window.
+        /// staying well inside the scaled response window (5000 ms on tiers 1-3, 10000 ms on legacy tiers 4-5).
         /// </summary>
         private static WaitForSecondsRealtime PastTheAnticipationThreshold() =>
             new WaitForSecondsRealtime(0.05f);
@@ -270,7 +270,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TierTwo_ShowsProbeOnlyWithNoReferencePhase()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             var observed = new List<string>();
@@ -374,7 +374,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ProbePhaseShowsTheProbeCard()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.2f;
 
             int? probeShown = null;
@@ -398,7 +398,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TheCardBackIsShowingWhenTheTrialCompletes()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             TrialResult result = null;
@@ -431,7 +431,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TheReactionTimeClockDoesNotStartBeforeThePromptHasBeenRendered()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -457,7 +457,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator AnsweringProducesAPositiveReactionTime()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -473,9 +473,9 @@ namespace OneBack.Tests
         }
 
         /// <summary>
-        /// Tier 1 spends 13000 ms presenting cards before the prompt opens. If the clock were
+        /// Tier 1 spends 17000 ms presenting cards before the prompt opens. If the clock were
         /// started at the top of Run() instead of at the prompt, every Tier 1 RT would be about
-        /// 13000 ms too large and every trial would look like a slow but valid response.
+        /// 17000 ms too large and every trial would look like a slow but valid response.
         ///
         /// The bound is deliberately loose. RT is real elapsed time divided by the scale, so at
         /// 0.1 a single frame of noise is reported as ten times its real length; a tight bound here
@@ -485,7 +485,7 @@ namespace OneBack.Tests
         public IEnumerator TheReactionTimeIsMeasuredFromThePromptNotFromTheTrialStart()
         {
             BindTier(1);
-            _runner.TimeScaleForTests = 0.1f;   // 5500 + 2000 + 5500 ms of presentation -> 1300 ms
+            _runner.TimeScaleForTests = 0.1f;   // 7500 + 2000 + 7500 ms of presentation -> 1700 ms
 
             TrialResult result = null;
             _runner.StartCoroutine(_runner.Run(Plan(true), r => result = r));
@@ -498,7 +498,7 @@ namespace OneBack.Tests
             Assert.Greater(result.ResponseTimeMs, 0);
             Assert.Less(result.ResponseTimeMs, 2500,
                 $"Reported RT was {result.ResponseTimeMs} ms for a press made ~20 ms (scaled: " +
-                "~200 ms) after the prompt opened. Tier 1 presents cards for 13000 ms before the " +
+                "~200 ms) after the prompt opened. Tier 1 presents cards for 17000 ms before the " +
                 "prompt, so a value in that region means the clock is being started at the trial " +
                 "start rather than at the prompt. Spec 6.5.");
         }
@@ -506,7 +506,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator NoResponseWithinTheWindowProducesAnOmission()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.02f;   // 10000 ms timeout -> 200 ms
 
             TrialResult result = null;
@@ -532,7 +532,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator UnlimitedResponseTimeNeverTimesOutIntoAnOmissionAndStillRecordsThePress()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.02f;   // 10000 ms timeout -> 200 ms, if it still applied
 
             TrialResult result = null;
@@ -569,7 +569,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator APressInTheSameInstantThePromptOpensIsAnAnticipation()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -602,7 +602,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator AResponseIsDrivenByPressOnsetAndNotByButtonOnClick()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -629,7 +629,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ThePressOnsetSeamTellsYesApartFromNo()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -654,8 +654,8 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator BindingTwiceDoesNotCountOnePressTwice()
         {
-            BindTier(2);
-            BindTier(2);
+            BindTier(4);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -681,7 +681,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator APressBetweenTrialsDoesNotLandInTheNextTrialsResult()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             TrialResult first = null;
@@ -713,7 +713,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator AnswersAreIgnoredBeforeThePromptOpens()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -770,7 +770,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ATrialAnsweredPromptlyCarriesNoPrePromptTaps()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             TrialResult result = null;
@@ -788,7 +788,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator InvalidatingMidTrialEndsItAsInvalidated()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -809,7 +809,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator InvalidatingBeforeThePromptOpensStillVoidsTheTrial()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -826,7 +826,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator InvalidationDoesNotLeakIntoTheFollowingTrial()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             TrialResult first = null;
@@ -867,7 +867,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ResponsePanelIsInteractableOnlyDuringThePrompt()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -894,7 +894,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ResultCarriesTheOriginatingPlanAndATimestamp()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             var plan = Plan(true);
@@ -918,12 +918,12 @@ namespace OneBack.Tests
         /// <summary>
         /// OccurredAt is stamped when the trial BEGINS, not when its response window closes, so
         /// trial timestamps are monotonic and evenly spaced regardless of how fast the patient
-        /// answered. On Tier 1 the difference is up to 9.5 s.
+        /// answered. On the reshow tiers the difference is up to 17 s (Easy).
         /// </summary>
         [UnityTest]
         public IEnumerator OccurredAtMarksTheStartOfTheTrialNotItsEnd()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -966,7 +966,7 @@ namespace OneBack.Tests
         [Test]
         public void TheReactionTimeScalerRefusesAValueThatWouldCorruptRt()
         {
-            BindTier(2);
+            BindTier(4);
 
             Assert.Throws<System.ArgumentOutOfRangeException>(() => _runner.TimeScaleForTests = 0f);
             Assert.Throws<System.ArgumentOutOfRangeException>(() => _runner.TimeScaleForTests = -1f);
@@ -1001,7 +1001,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator ASecondConcurrentRunIsRefusedRatherThanTurningOnePressIntoTwoResults()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             var results = new List<TrialResult>();
@@ -1050,7 +1050,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TheRunnerAcceptsAnotherTrialOnceTheFirstHasHandedBack()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.05f;
 
             TrialResult first = null;
@@ -1092,7 +1092,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TheReportedReactionTimeIsTheElapsedCapturedAtThePressNotAFreshClockRead()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult result = null;
@@ -1158,7 +1158,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator APressInTheFrameAfterThePromptPaintsIsAResponseNotANonResponse()
         {
-            BindTier(1);   // Tier 1: the prompt is 13000 scaled ms in, so Update has time to arm
+            BindTier(1);   // Tier 1: the prompt is 17000 scaled ms (Easy) in, so Update has time to arm
             _runner.TimeScaleForTests = 0.1f;
 
             var presserGo = new GameObject("PressesFromUpdate");
@@ -1227,7 +1227,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator AbandoningATrialClosesTheResponseWindowInsteadOfLeavingItArmed()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult dropped = null;
@@ -1285,7 +1285,7 @@ namespace OneBack.Tests
         [UnityTest]
         public IEnumerator TheExplicitAbortClosesTheWindowWithoutWaitingForTheWatchdog()
         {
-            BindTier(2);
+            BindTier(4);
             _runner.TimeScaleForTests = 0.1f;
 
             TrialResult dropped = null;
@@ -1324,7 +1324,7 @@ namespace OneBack.Tests
         {
             Object.DestroyImmediate(_refs.YesPress);
 
-            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(2),
+            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(4),
                 "Bind() accepted a ScreenRefs with no YES press seam. The patient could then never " +
                 "answer YES: every target trial would become a Miss or an Omission and d-prime " +
                 "would be measuring the wiring rather than the patient - silently.");
@@ -1336,7 +1336,7 @@ namespace OneBack.Tests
         {
             _refs.CardImage = null;
 
-            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(2),
+            var e = Assert.Throws<System.InvalidOperationException>(() => BindTier(4),
                 "Bind() accepted a ScreenRefs with no card Image. Every phase would run to time " +
                 "with nothing on screen and the patient would be answering about a card they were " +
                 "never shown.");
@@ -1347,11 +1347,11 @@ namespace OneBack.Tests
         public void BindRefusesNullArguments()
         {
             Assert.Throws<System.ArgumentNullException>(
-                () => _runner.Bind(null, TierConfig.ForTier(2), _cardView));
+                () => _runner.Bind(null, TierConfig.ForTier(4), _cardView));
             Assert.Throws<System.ArgumentNullException>(
                 () => _runner.Bind(_refs, null, _cardView));
             Assert.Throws<System.ArgumentNullException>(
-                () => _runner.Bind(_refs, TierConfig.ForTier(2), null));
+                () => _runner.Bind(_refs, TierConfig.ForTier(4), null));
         }
 
         /// <summary>

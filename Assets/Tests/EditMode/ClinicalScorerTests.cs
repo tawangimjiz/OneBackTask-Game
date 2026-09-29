@@ -8,7 +8,7 @@ namespace OneBack.Core.Tests
         private TierConfig _cfg;
 
         [SetUp]
-        public void SetUp() => _cfg = TierConfig.ForTier(2);
+        public void SetUp() => _cfg = TierConfig.ForTier(4);
 
         private TrialResult Make(bool isTarget, Answer answer, int rtMs,
                                  bool invalidated = false, bool isLure = false)
@@ -151,7 +151,7 @@ namespace OneBack.Core.Tests
                 Make(false, Answer.Yes, 800)                 // ordinary false alarm, ignored here
             };
 
-            var s = ClinicalScorer.Compute(TierConfig.ForTier(3), trials);
+            var s = ClinicalScorer.Compute(TierConfig.ForTier(5), trials);
             Assert.AreEqual(0.5, s.LureFalseAlarmRate.Value, 1e-9);
         }
 

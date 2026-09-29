@@ -53,13 +53,13 @@ namespace OneBack.Core.Tests
         };
 
         /// <summary>
-        /// A worst-realistic session: tier 3 (the tier with lures, so the payload carries the extra
+        /// A worst-realistic session: tier 5 (the tier with lures, so the payload carries the extra
         /// clinical key), every trial answered, every optional key present. An abandoned or
         /// invalidated session is strictly smaller, because its unknown keys are omitted.
         /// </summary>
         private static SessionPayload RealisticPayload(int index)
         {
-            var cfg = TierConfig.ForTier(3);
+            var cfg = TierConfig.ForTier(5);
             var started = new DateTime(2026, 8, 18, 9, 14, 3, DateTimeKind.Utc);
             var trials = new List<TrialResult>();
 
@@ -87,7 +87,7 @@ namespace OneBack.Core.Tests
             {
                 SessionId = Guid.NewGuid().ToString(),
                 PatientId = $"HN-2026-{index:0000}-CLINIC-BANGKOK",
-                Tier = 3,
+                Tier = 5,
                 TierDefaulted = true,
                 Config = cfg,
                 Seed = 483920175,

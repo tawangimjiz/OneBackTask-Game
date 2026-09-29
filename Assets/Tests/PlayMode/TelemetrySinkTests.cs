@@ -101,7 +101,7 @@ namespace OneBack.Tests
 
         private static SessionPayload Payload(string sessionId = "s-1")
         {
-            var cfg = TierConfig.ForTier(2);
+            var cfg = TierConfig.ForTier(4);
             var plan = new TrialPlan(1, false, true, false, 9, 9);
             var trial = new TrialResult(plan, Answer.Yes, 520, false, cfg.AnticipationMs)
             {

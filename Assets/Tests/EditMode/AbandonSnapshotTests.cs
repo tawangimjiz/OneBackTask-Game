@@ -18,14 +18,14 @@ namespace OneBack.Core.Tests
         private TierConfig _cfg;
 
         [SetUp]
-        public void SetUp() => _cfg = TierConfig.ForTier(2);
+        public void SetUp() => _cfg = TierConfig.ForTier(4);
 
         private SessionPayload Payload(params TrialResult[] trials) =>
             PayloadBuilder.Build(new SessionPayloadInput
             {
                 SessionId = "11111111-2222-3333-4444-555555555555",
                 PatientId = "HN-4471",
-                Tier = 2,
+                Tier = 4,
                 Config = _cfg,
                 Seed = 483920175,
                 StartedAt = new DateTime(2026, 8, 18, 9, 0, 0, DateTimeKind.Utc),
