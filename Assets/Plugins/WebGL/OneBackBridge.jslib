@@ -190,6 +190,45 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  // CogniCare postMessage bridge's version of the staged abandon payload. The game runs in an iframe
+  // that is still alive at pagehide, so the staged session:end (already a complete bridge message,
+  // status "abandoned") is simply posted to the parent window - no sendBeacon and no URL. Staged by
+  // C# after each trial, posted at most once: the handler clears it as it sends, and C# clears it
+  // when the real session:end goes out.
+  OneBackStageHostAbandon: function (jsonPtr) {
+    try {
+      globalThis.oneBackHostAbandonJson = UTF8ToString(jsonPtr);
+
+      if (globalThis.oneBackHostAbandonListenerInstalled) {
+        return;
+      }
+      globalThis.oneBackHostAbandonListenerInstalled = true;
+
+      window.addEventListener('pagehide', function () {
+        try {
+          var body = globalThis.oneBackHostAbandonJson;
+          globalThis.oneBackHostAbandonJson = "";
+          if (!body) {
+            return;
+          }
+          window.parent.postMessage(JSON.parse(body), window.location.origin);
+        } catch (e) {
+          // Unload path: nothing useful to do, and throwing would abort the other unload handlers.
+        }
+      });
+    } catch (e) {
+      // No window or addEventListener: not a host this instrument runs in.
+    }
+  },
+
+  OneBackClearHostAbandon: function () {
+    try {
+      globalThis.oneBackHostAbandonJson = "";
+    } catch (e) {
+      // Nothing to clear on a host that has no globalThis.
+    }
+  },
+
   // Installs a LATCH for spec 9.3 tab-backgrounded case. Idempotent, and cheap enough that the
   // managed side calls it again on every read rather than trusting a boot-order guarantee.
   //

@@ -93,12 +93,16 @@ namespace OneBack.EditorTools
                     ? WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly
                     : WebGLExceptionSupport.FullWithoutStacktrace;
 
-            // A7: a clinic host may not send Content-Encoding headers. Gzip + decompressionFallback
-            // makes Unity ship a JS decompressor and handle it itself, so a naive `http.server` still
-            // works. A properly configured host can drop the fallback once headers are confirmed set.
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            // The CogniCare web app (Next.js) serves the build as static files and sets no
+            // Content-Encoding for .br/.gz, so a compressed build does not load there: Compression
+            // Format = Disabled is the default. ONEBACK_WEBGL_COMPRESSION=gzip builds the old
+            // standalone flavour (Gzip + decompressionFallback, for a host with no headers either).
+            bool gzip = string.Equals(Environment.GetEnvironmentVariable("ONEBACK_WEBGL_COMPRESSION"),
+                                      "gzip", StringComparison.OrdinalIgnoreCase);
+            PlayerSettings.WebGL.compressionFormat =
+                gzip ? WebGLCompressionFormat.Gzip : WebGLCompressionFormat.Disabled;
             PlayerSettings.WebGL.dataCaching = true;
-            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.decompressionFallback = gzip;
 
             AssetDatabase.SaveAssets();
         }
@@ -220,7 +224,7 @@ namespace OneBack.EditorTools
 
             string[] wanted =
             {
-                "OneBackGetQueryString", "OneBackSendBeacon",
+                "OneBackGetQueryString", "OneBackStageHostAbandon", "CogniCareSend", "CogniCareListen",
                 "OneBackInstallHiddenLatch", "OneBackConsumeHiddenLatch",
                 "lengthBytesUTF8", "stringToUTF8", "UTF8ToString", "_malloc",
             };

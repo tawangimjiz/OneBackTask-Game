@@ -54,6 +54,8 @@ namespace OneBack.Platform
         [DllImport("__Internal")] private static extern void OneBackSendBeacon(string url, string json);
         [DllImport("__Internal")] private static extern void OneBackStageAbandonPayload(string url, string json);
         [DllImport("__Internal")] private static extern void OneBackClearAbandonPayload();
+        [DllImport("__Internal")] private static extern void OneBackStageHostAbandon(string json);
+        [DllImport("__Internal")] private static extern void OneBackClearHostAbandon();
         [DllImport("__Internal")] private static extern void OneBackInstallHiddenLatch();
         [DllImport("__Internal")] private static extern int OneBackConsumeHiddenLatch();
 #else
@@ -85,6 +87,11 @@ namespace OneBack.Platform
 
         /// <summary>See <see cref="EditorStagedAbandonUrl"/>.</summary>
         public static string EditorStagedAbandonJson => _editorStagedAbandonJson;
+
+        private static string _editorStagedHostAbandonJson = string.Empty;
+
+        /// <summary>See <see cref="EditorStagedAbandonUrl"/>; this is the postMessage (CogniCare) counterpart.</summary>
+        public static string EditorStagedHostAbandonJson => _editorStagedHostAbandonJson;
 #endif
 
         /// <summary>
@@ -226,6 +233,31 @@ namespace OneBack.Platform
 #else
             _editorStagedAbandonUrl = string.Empty;
             _editorStagedAbandonJson = string.Empty;
+#endif
+        }
+
+        /// <summary>
+        /// CogniCare bridge counterpart of <see cref="StageAbandonPayload"/>: hands the browser a
+        /// complete session:end message (status "abandoned") that the pagehide handler posts to the
+        /// parent window if the page goes away. The iframe is still alive at pagehide, so a plain
+        /// postMessage works - no sendBeacon, no URL. The handler sends it at most once and clears it.
+        /// </summary>
+        public static void StageHostAbandon(string json)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            OneBackStageHostAbandon(json ?? string.Empty);
+#else
+            _editorStagedHostAbandonJson = json ?? string.Empty;
+#endif
+        }
+
+        /// <summary>Disarms <see cref="StageHostAbandon"/> once the real session:end has been sent.</summary>
+        public static void ClearHostAbandon()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            OneBackClearHostAbandon();
+#else
+            _editorStagedHostAbandonJson = string.Empty;
 #endif
         }
 

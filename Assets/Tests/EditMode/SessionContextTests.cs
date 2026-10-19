@@ -228,5 +228,46 @@ namespace OneBack.Core.Tests
             Assert.IsTrue(ctx.IsValid, ctx.ValidationError);
             Assert.AreEqual("สมชาย", ctx.PatientId);
         }
+
+        // ---- host (CogniCare postMessage) context ---------------------------------------------
+
+        [Test]
+        public void AHostContextIsValidWithNoPatientBecauseTheWebAppOwnsIdentity()
+        {
+            var ctx = SessionContext.ForHost(() => 7);
+
+            Assert.IsTrue(ctx.IsValid, ctx.ValidationError);
+            Assert.IsNull(ctx.PatientId);
+            Assert.AreEqual(PatientContextSource.Host, ctx.ContextSource);
+            Assert.AreEqual(7, ctx.Seed);
+            Assert.IsFalse(string.IsNullOrEmpty(ctx.SessionId));
+            Assert.AreEqual("th", ctx.Lang);
+        }
+
+        [Test]
+        public void AHostContextStartsOnTierOneAndTheHomePickerSetsTheTier()
+        {
+            var ctx = SessionContext.ForHost();
+            Assert.AreEqual(1, ctx.EffectiveTier);
+            Assert.IsFalse(ctx.TierDefaulted, "the tier is chosen, not read from a URL, so it is never 'defaulted'");
+
+            ctx.OverrideTier(3);
+
+            Assert.AreEqual(3, ctx.EffectiveTier);
+            Assert.IsTrue(ctx.TierChosenOnHomeScreen);
+        }
+
+        [Test]
+        public void TheHostLocaleIsCarriedAndABlankOneIsIgnored()
+        {
+            var ctx = SessionContext.ForHost();
+
+            ctx.UseLocale("en");
+            Assert.AreEqual("en", ctx.Lang);
+
+            ctx.UseLocale("  ");
+            ctx.UseLocale(null);
+            Assert.AreEqual("en", ctx.Lang);
+        }
     }
 }

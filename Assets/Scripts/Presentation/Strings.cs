@@ -141,6 +141,21 @@ namespace OneBack.Presentation
             "ไม่สามารถโหลดไพ่ได้\n" +
             "กรุณาติดต่อเจ้าหน้าที่";
 
+        /// <summary>Shown on Home when the web app did not confirm the session in time. Tapping a tier
+        /// again retries, so the copy says how.</summary>
+        public static string ErrorHostStart =>
+            "เชื่อมต่อระบบไม่สำเร็จ\n" +
+            "กรุณากดเลือกระดับอีกครั้งเพื่อลองใหม่";
+
+        /// <summary>Appended to the summary when the web app reported the save failed or never confirmed it.</summary>
+        public static string SummarySaveFailed =>
+            "บันทึกผลไม่สำเร็จ\n" +
+            "กรุณาแจ้งเจ้าหน้าที่";
+
+        public static string ExitLabel => "ออก";
+
+        public static string BackToHubLabel => "กลับหน้าหลัก";
+
         /// <summary>
         /// Short feedback line shown after every trial.
         ///

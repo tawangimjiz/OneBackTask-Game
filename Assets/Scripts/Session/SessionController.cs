@@ -132,6 +132,23 @@ namespace OneBack.Session
         /// <summary>Settable before <see cref="BeginSession"/>. Defaults to the real transport.</summary>
         public ITelemetrySink Sink { get; set; }
 
+        /// <summary>
+        /// The CogniCare postMessage channel. Installed automatically in a WebGL player; null in the
+        /// Editor and in tests, which keep the URL-context path. When set, the web app owns identity:
+        /// the game sends ready, waits for init, asks the host to start the session after the Home tier
+        /// tap, and reports through <see cref="PostMessageSink"/>.
+        /// </summary>
+        public HostBridge Host { get; set; }
+
+        /// <summary>How long the host gets to answer init at boot before the game carries on with defaults.</summary>
+        public const float InitWaitSeconds = 3f;
+
+        /// <summary>How long the host gets to answer session:start before the player is told it failed.</summary>
+        public const float StartTimeoutSeconds = 5f;
+
+        private bool _hostStartPending;
+        private bool _hostSessionActive;
+
         public TrialRunner Runner { get; private set; }
 
         public CardView CardView { get; private set; }
@@ -282,6 +299,8 @@ namespace OneBack.Session
             if (_gateButtonsWired || _refs == null) return;
 
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.AddListener(OnReadyButtonPressed);
+            if (_refs.HomeExitButton != null) _refs.HomeExitButton.onClick.AddListener(OnExitPressed);
+            if (_refs.SummaryExitButton != null) _refs.SummaryExitButton.onClick.AddListener(OnExitPressed);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.AddListener(OnSkipButtonPressed);
 
             if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.AddListener(OnTierEasyPressed);
@@ -300,6 +319,8 @@ namespace OneBack.Session
             if (!_gateButtonsWired || _refs == null) return;
 
             if (_refs.ReadyButton != null) _refs.ReadyButton.onClick.RemoveListener(OnReadyButtonPressed);
+            if (_refs.HomeExitButton != null) _refs.HomeExitButton.onClick.RemoveListener(OnExitPressed);
+            if (_refs.SummaryExitButton != null) _refs.SummaryExitButton.onClick.RemoveListener(OnExitPressed);
             if (_refs.SkipButton != null) _refs.SkipButton.onClick.RemoveListener(OnSkipButtonPressed);
 
             if (_refs.TierEasyButton != null) _refs.TierEasyButton.onClick.RemoveListener(OnTierEasyPressed);
@@ -339,9 +360,17 @@ namespace OneBack.Session
                 yield break;
             }
 
-            _context = QueryOverrideForTests != null
-                ? SessionContext.FromQueryString(QueryOverrideForTests)
-                : WebBridge.BuildSessionContext();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Host = Host ?? CogniCareBridge.Install();
+#endif
+
+            // With a host the web app owns identity, so there is no patient_id to demand and nothing
+            // to read from the URL; the tier comes from the Home picker.
+            _context = Host != null
+                ? SessionContext.ForHost()
+                : QueryOverrideForTests != null
+                    ? SessionContext.FromQueryString(QueryOverrideForTests)
+                    : WebBridge.BuildSessionContext();
 
             if (!_context.IsValid)
             {
@@ -351,12 +380,22 @@ namespace OneBack.Session
                 yield break;
             }
 
-            Sink = Sink ?? new UnityWebRequestSink(EndpointBaseUrl);
+            Sink = Sink ?? CreateDefaultSink();
 
             // Tier-independent half of the rig FIRST - see BuildDialogueAndCardRig's own comment
             // for why DialogueController.Bind (which hides DialogueBox/DialogueAdvanceIndicator)
             // must run before the Home screen ever appears, not after its gate releases.
             BuildDialogueAndCardRig();
+
+            if (Host != null)
+            {
+                Host.InitReceived += ApplyHostInit;
+                Host.SendReady();
+                yield return Host.AwaitInit(InitWaitSeconds);
+                if (Host.Init != null) ApplyHostInit(Host.Init);
+                else Debug.LogWarning("[OneBack] No init from the host within " + InitWaitSeconds +
+                                      " s; continuing with defaults.");
+            }
 
             // A throwaway GameScorer, good only until the Home gate below re-creates it with
             // whatever tier the patient actually picked - BuildPayload (used by StageAbandonSnapshot
@@ -385,10 +424,33 @@ namespace OneBack.Session
             ShowHomeScreen();
             yield return WaitForGate();
 
+            // With a host, the session does not start until the web app has created it. A host that
+            // never answers must not strand the patient, so the failure is shown on Home and the next
+            // tier tap retries.
+            while (Host != null)
+            {
+                bool started = false;
+                _hostStartPending = true;
+                yield return Host.StartSession(_context.EffectiveTier, StartTimeoutSeconds, ok => started = ok);
+                _hostStartPending = false;
+                if (started) break;
+
+                _refs.InstructionsBodyText.text = Strings.ErrorHostStart;
+                yield return WaitForGate();
+            }
+
+            if (Host != null)
+            {
+                _refs.InstructionsBodyText.text = string.Empty;
+                _startedAt = DateTime.UtcNow;
+                _hostSessionActive = true;
+            }
+
             // The tier is now final - whatever the patient left selected (the URL/default value if
             // they never touched the picker, or their own choice if they did).
             _gameScorer = new GameScorer(_context.Config);
             BuildRunner();
+            StageAbandonSnapshot();
 
             // Straight into the 20 scored trials - no Guided Tutorial, no Practice, no separate
             // Ready gate on this path. Both are still reachable, just not here: the Home screen's
@@ -513,7 +575,7 @@ namespace OneBack.Session
         /// </summary>
         private void OnHowToPlayPressed()
         {
-            if (_context == null) return;
+            if (_context == null || _hostStartPending) return;
             Sfx.PlayTap();
             StartCoroutine(RunHowToPlayDemo());
         }
@@ -585,7 +647,7 @@ namespace OneBack.Session
         /// </summary>
         private void OnTierButtonPressed(int tier)
         {
-            if (_context == null) return;
+            if (_context == null || _hostStartPending) return;
 
             Sfx.PlayTap();
             _context.OverrideTier(tier);
@@ -908,14 +970,21 @@ namespace OneBack.Session
             // before the send starts, and nothing below can take it away.
             var payload = BuildPayload("completed");
             var sink = Sink;
+            bool delivered = false;
             yield return sink.Send(payload, ok =>
             {
+                delivered = ok;
                 // Explicit, by THIS class, rather than relying on a sink clearing its own snapshot
                 // on success. Both shipped sinks happen to do that, which is why the property held -
                 // but it meant no change to this file could ever make the test for it fail, while
                 // the test's name said it covered this file.
                 if (ok) sink.ClearStagedSnapshot();
             });
+
+            // The summary is already up and stays up either way; a failed save is said plainly and not
+            // queued - there is no offline queue on the host path.
+            if (Host != null && !delivered)
+                _refs.SummaryDetailText.text += "\n\n" + Strings.SummarySaveFailed;
         }
 
         /// <summary>
@@ -926,6 +995,10 @@ namespace OneBack.Session
         private void StageAbandonSnapshot()
         {
             if (_sessionEnded || _context == null || !_context.IsValid || Sink == null) return;
+
+            // A session:end for a session the host never started would be an orphan. Until the host
+            // has answered session:start there is nothing to abandon.
+            if (Host != null && !_hostSessionActive) return;
 
             // "abandoned", the value spec 9.3 requires, passed by the caller that means it. It used
             // to pass "completed" and come out right only because both sinks relabel it downstream
@@ -981,6 +1054,39 @@ namespace OneBack.Session
         /// gate is open, which would spam a sound for one real tap. The real UI plays it once, at
         /// the actual button: OnReadyButtonPressed below and OnTierButtonPressed.</summary>
         public void AdvanceFromGateForTests() => ReleaseGate();
+
+        /// <summary>
+        /// Back to the CogniCare hub. Only reachable from Home and Summary - never mid-block - so
+        /// there is no live session to abandon; a tab closed mid-block is the pagehide path instead.
+        /// Without a host (Editor, tests) there is nowhere to go and the tap does nothing.
+        /// </summary>
+        private void OnExitPressed()
+        {
+            if (Host == null || _hostStartPending) return;
+            Sfx.PlayTap();
+            Host.SendExit();
+        }
+
+        /// <summary>Applies the host's init settings: sound, large text, locale. Safe to repeat.</summary>
+        private void ApplyHostInit(HostMessage init)
+        {
+            if (init == null) return;
+            if (init.Sound.HasValue) AppSettings.SoundEnabled = init.Sound.Value;
+            if (init.LargeText.HasValue) TextScaler.Apply(init.LargeText.Value);
+            _context?.UseLocale(init.Locale);
+            if (_refs != null) UpdateSettingsButtonLabels();
+        }
+
+        private ITelemetrySink CreateDefaultSink()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return new PostMessageSink(Host);
+#else
+            return Host != null
+                ? (ITelemetrySink)new PostMessageSink(Host)
+                : new UnityWebRequestSink(EditorEndpointBaseUrl);
+#endif
+        }
 
         private void OnReadyButtonPressed()
         {
@@ -1131,10 +1237,12 @@ namespace OneBack.Session
             if (label != null) label.text = text;
         }
 
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
         /// <summary>
-        /// Where the platform's endpoint comes from. Not yet live (spec 5), so this is the shape of
-        /// the decision rather than the decision itself - Task 16 supplies the real origin.
+        /// Editor/test-only HTTP target. A WebGL player never uses it: results go to the web app over
+        /// postMessage, which owns the API call and the JWT.
         /// </summary>
-        private const string EndpointBaseUrl = "https://example.invalid";
+        private const string EditorEndpointBaseUrl = "https://example.invalid";
+#endif
     }
 }

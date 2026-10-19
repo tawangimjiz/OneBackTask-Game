@@ -19,6 +19,9 @@ namespace OneBack.Core
 
         /// <summary>The embedding page's JS global, consulted only when the URL had nothing.</summary>
         HostPage = 2,
+
+        /// <summary>The embedding web app owns identity and talks over postMessage; the game has no patient id.</summary>
+        Host = 3,
     }
 
     /// <summary>
@@ -198,6 +201,27 @@ namespace OneBack.Core
             ctx.PatientId = patientId.Trim();
             ctx.ContextSource = PatientContextSource.Url;
             return ctx;
+        }
+
+        /// <summary>
+        /// The context when the embedding web app owns identity (CogniCare postMessage bridge): there
+        /// is NO patient_id here by design - the game never knows who is playing, the host attaches
+        /// the session to the signed-in patient. Always valid. The tier is whatever the Home picker
+        /// sets through <see cref="OverrideTier"/>; nothing is read from the URL.
+        /// </summary>
+        public static SessionContext ForHost(Func<int> seedSource = null) => new SessionContext
+        {
+            SessionId = Guid.NewGuid().ToString(),
+            Lang = "th",
+            Seed = (seedSource ?? DefaultSeed)(),
+            Config = TierConfig.ForTier(1),
+            ContextSource = PatientContextSource.Host,
+        };
+
+        /// <summary>Host-supplied locale (init message). Carried like <see cref="Lang"/>, still Thai-only.</summary>
+        public void UseLocale(string locale)
+        {
+            if (!string.IsNullOrWhiteSpace(locale)) Lang = locale;
         }
 
         /// <summary>

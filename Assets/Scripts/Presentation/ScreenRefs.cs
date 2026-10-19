@@ -161,6 +161,15 @@ namespace OneBack.Presentation
         public Button SkipConfirmNoButton;
 
         /// <summary>
+        /// Leaves the game and returns to the CogniCare hub: sends the bridge's exit message. One on
+        /// the Home screen, one on the Summary screen - never on the trial screen, so a patient cannot
+        /// leave a measured block by a stray tap. See SessionController.OnExitPressed.
+        /// </summary>
+        [Header("Exit")]
+        public Button HomeExitButton;
+        public Button SummaryExitButton;
+
+        /// <summary>
         /// Shows exactly one screen and hides the rest.
         ///
         /// The array is rebuilt on every call. That was measured against the real call sites
