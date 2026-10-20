@@ -190,6 +190,17 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  // 1 when this page is embedded (the CogniCare web app's iframe), 0 when it is the top-level page,
+  // e.g. the standalone GitHub Pages demo. Decides whether the postMessage bridge is installed: with
+  // no parent there is nobody to answer session:start.
+  OneBackIsEmbedded: function () {
+    try {
+      return window.parent !== window ? 1 : 0;
+    } catch (e) {
+      return 1;
+    }
+  },
+
   // CogniCare postMessage bridge's version of the staged abandon payload. The game runs in an iframe
   // that is still alive at pagehide, so the staged session:end (already a complete bridge message,
   // status "abandoned") is simply posted to the parent window - no sendBeacon and no URL. Staged by

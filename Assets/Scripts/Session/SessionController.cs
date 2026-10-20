@@ -361,7 +361,9 @@ namespace OneBack.Session
             }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-            Host = Host ?? CogniCareBridge.Install();
+            // Standalone (top-level page, e.g. the GitHub Pages demo) has no host to answer
+            // session:start, so the bridge is only installed when embedded.
+            if (Host == null && WebBridge.IsEmbedded()) Host = CogniCareBridge.Install();
 #endif
 
             // With a host the web app owns identity, so there is no patient_id to demand and nothing
@@ -1080,7 +1082,8 @@ namespace OneBack.Session
         private ITelemetrySink CreateDefaultSink()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            return new PostMessageSink(Host);
+            // Standalone demo: nothing receives results, so they are only logged.
+            return Host != null ? (ITelemetrySink)new PostMessageSink(Host) : new StubSink();
 #else
             return Host != null
                 ? (ITelemetrySink)new PostMessageSink(Host)

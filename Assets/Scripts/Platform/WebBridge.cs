@@ -55,6 +55,7 @@ namespace OneBack.Platform
         [DllImport("__Internal")] private static extern void OneBackStageAbandonPayload(string url, string json);
         [DllImport("__Internal")] private static extern void OneBackClearAbandonPayload();
         [DllImport("__Internal")] private static extern void OneBackStageHostAbandon(string json);
+        [DllImport("__Internal")] private static extern int OneBackIsEmbedded();
         [DllImport("__Internal")] private static extern void OneBackClearHostAbandon();
         [DllImport("__Internal")] private static extern void OneBackInstallHiddenLatch();
         [DllImport("__Internal")] private static extern int OneBackConsumeHiddenLatch();
@@ -233,6 +234,19 @@ namespace OneBack.Platform
 #else
             _editorStagedAbandonUrl = string.Empty;
             _editorStagedAbandonJson = string.Empty;
+#endif
+        }
+
+        /// <summary>
+        /// True when the page is inside another page's iframe (the CogniCare web app). False for a
+        /// top-level page - the standalone demo - and always false outside a WebGL player.
+        /// </summary>
+        public static bool IsEmbedded()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return OneBackIsEmbedded() != 0;
+#else
+            return false;
 #endif
         }
 
