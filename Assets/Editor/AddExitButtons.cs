@@ -44,7 +44,12 @@ namespace OneBack.EditorTools
 
             if (refs.HomeExitButton != null && refs.SummaryExitButton != null)
             {
-                Debug.Log(Tag + " already wired; nothing to do.");
+                // Already created: only re-apply the Home button's layout, so moving it is a one-line change here.
+                PlaceHomeExit(refs.HomeExitButton);
+                EditorUtility.SetDirty(refs);
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+                Debug.Log(Tag + " already wired; Home exit button layout re-applied.");
                 if (Application.isBatchMode) EditorApplication.Exit(0);
                 return;
             }
@@ -55,9 +60,8 @@ namespace OneBack.EditorTools
             var font = Resources.Load<TMP_FontAsset>(FontPath);
             if (font == null) { Fail("could not load font asset at Resources/" + FontPath); return; }
 
-            // Home: top-left, mirroring SkipButton's top-right spot on the trial screen.
             refs.HomeExitButton = CreateButton(refs.InstructionsScreen.transform, "ExitButton",
-                new Vector2(0.03f, 0.91f), new Vector2(0.20f, 0.97f), Strings.ExitLabel, 30f, font);
+                HomeExitMin, HomeExitMax, Strings.ExitLabel, HomeExitFontSize, font);
 
             // Summary: bottom centre, under the score text.
             refs.SummaryExitButton = CreateButton(refs.SummaryScreen.transform, "ExitButton",
@@ -69,6 +73,19 @@ namespace OneBack.EditorTools
 
             Debug.Log(Tag + " HomeExitButton + SummaryExitButton added and wired to ScreenRefs.");
             if (Application.isBatchMode) EditorApplication.Exit(0);
+        }
+
+        // Home: centred under the theme/sound row (anchors (0.30,0.14)-(0.49,0.20) and
+        // (0.51,0.14)-(0.70,0.20)), the same 0.19 x 0.06 size and 24 pt label as those two buttons.
+        private static readonly Vector2 HomeExitMin = new Vector2(0.405f, 0.06f);
+        private static readonly Vector2 HomeExitMax = new Vector2(0.595f, 0.12f);
+        private const float HomeExitFontSize = 24f;
+
+        private static void PlaceHomeExit(Button button)
+        {
+            SetRect(button.gameObject, HomeExitMin, HomeExitMax);
+            var label = button.GetComponentInChildren<TMP_Text>(true);
+            if (label != null) label.fontSize = HomeExitFontSize;
         }
 
         private static Button CreateButton(Transform parent, string name, Vector2 anchorMin,
